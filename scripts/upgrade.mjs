@@ -59,13 +59,16 @@ const POS_PAGE = {
 const NOT_OURS = new Set(["助理", "你是谁这一页"]);
 const CLASS_NEW_FOLDER = { 项目: "02-项目", 客户: "10-客户" };
 
-/** 状态的常见叫法归到三个阶段（只是提议，老板确认才算）。先认已结束、再认未开始、最后进行中：“待签约”算未开始，“搁着、暂停”算进行中 */
+/**
+ * 状态的常见叫法归到三个阶段（只是提议，老板确认才算）。先认已结束、再认未开始、最后进行中：“待签约”算未开始；
+ * “搁着、暂停、等待”算已结束（以后可以恢复）；客户“沉默”算进行中（约定 10.2）。带“未、没、不”的否定说法（未完成、未成交）不猜，留给老板说
+ */
 const PHASE_SYNONYM = [
-  [/完成|完结|结束|结项|归档|取消|作废|流失|沉默|放弃|无效|下架|下线|关停|停了|不再|失败|成功|^(done|completed?|finished|archived?|closed|cancell?ed|lost|churn(ed)?|inactive|dormant|won|dropped)$/i, "已结束"],
-  [/潜在|意向|线索|在谈|洽谈|报价|方案|需求|待签|初聊|接触|筹备|计划|还没|未开始|待启动|草稿|想学|观察|^(todo|planned|backlog|idea|lead|prospect|draft|not[-_ ]?started|new)$/i, "未开始"],
-  [/进行|推进|在做|执行|合作|交付|成交|签约|已签|售后|复购|维护|在卖|营业|已发|在学|等待|暂停|搁|挂起|^(active|doing|in[-_ ]?progress|ongoing|waiting|paused?|on[-_ ]?hold|blocked|pending|customer)$/i, "进行中"],
+  [/完成|完结|结束|结项|归档|取消|作废|流失|放弃|无效|下架|下线|关停|停了|不再|失败|成功|暂停|搁|挂起|等待|已发布|^已发$|^(done|completed?|finished|archived?|closed|cancell?ed|lost|churn(ed)?|inactive|won|dropped|waiting|paused?|on[-_ ]?hold|published)$/i, "已结束"],
+  [/潜在|意向|线索|在谈|洽谈|报价|方案|需求|待签|初聊|接触|筹备|计划|待启动|草稿|想学|观察|^(todo|planned|backlog|idea|lead|prospect|draft|not[-_ ]?started|new)$/i, "未开始"],
+  [/进行|推进|在做|执行|合作|交付|成交|签约|已签|售后|复购|维护|在卖|营业|在学|沉默|^(active|doing|in[-_ ]?progress|ongoing|blocked|pending|customer|dormant)$/i, "进行中"],
 ];
-const guessPhase = (value) => PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null;
+const guessPhase = (value) => (/^(未|没|不|非)|还没/.test(value) && !/^(未开始|还没开始|不再合作)$/.test(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
 const STATUS_KEYS = ["状态", "status", "阶段", "opportunity_stage", "stage"];
 const FIELD_SYNONYM = {
   更新: /^(更新|last_reviewed|last_updated|updated(_at)?|modified|date[-_ ]?modified|修改日期|更新日期)$/i,

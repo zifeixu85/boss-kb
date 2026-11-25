@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton } from "./mapping.mjs";
-import { profileSections, agentsBlock } from "./upgrade.mjs";
+import { profileSections, agentsBlock, emptyReadme } from "./upgrade.mjs";
 import { today, realInside, KB_MARK } from "./access-lib.mjs";
 
 export const NEW_FORMAT = "老板知识库/3";
@@ -112,7 +112,8 @@ ${rows}
 - 回答写明用了哪份文件；标着“待确认”的要说出来；找不到就说没找到，不编。
 
 ## 怎么写
-- 先列要写什么、写到哪，我说“确认”再写。只新增和追加，不覆盖、不移动、不改名、不删除我的文件。
+- 记偏好、改“关于我”、改客户和项目的记录：先列要写什么、写到哪，我说“确认”再写。你写的稿子、报价这类草稿直接存成草稿（标“待确认”），不用问。
+- 只新增和追加，不覆盖、不移动、不改名、不删除我的文件。
 - 客户、项目、产品一个一份文件：开头写类型、名称、状态、更新、确认、隐私、来源；正文四节：现在、下一步、往来记录、来源。
 - 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；新的叫法登记进 \`知识库档案.md\` 的“状态对照”。
 - AI 记的都标“待确认”、写明来源；拿不准放哪就放 \`00-收件箱\`，附上判断。
@@ -132,15 +133,11 @@ ${agentsBlock(newPlan())}
 `;
 }
 
-const readmeText = (layer) => `# ${layer.id}
-
-${layer.what}。${layer.when}读。
-
-## 索引
-
-| 名称 | 类型 | 一句话 | 文件 |
-|---|---|---|---|
-`;
+/** 约定 11.2：新建的空文件夹各放一份三行以内的说明：放什么、谁往里放、对应工作台哪一页 */
+const LAYER_README = {
+  "00-收件箱": "收件箱", "01-关于我": "关于我", "02-项目": "项目", "10-客户": "客户", "90-日志与报告": "报告", "99-原始材料": "原件",
+};
+const readmeText = (layer) => emptyReadme(LAYER_README[layer.id]) || `# ${layer.id}\n${layer.what}。\n${layer.when}读；工作台不出单独的页面。\n`;
 
 const indexText = ({ name }) => `# 总目录
 

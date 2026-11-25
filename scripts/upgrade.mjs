@@ -55,6 +55,18 @@ const POS_PAGE = {
   收件箱: "工作台驾驶舱里“要你确认的资料”，也是拿不准放哪的东西先放的地方",
   原件: "核对原话和数字时用的原件",
 };
+/** 约定 11.2：升级检查和新建空库建出来的空文件夹，各放一份三行以内的 README：放什么、谁往里放、对应工作台哪一页 */
+export const EMPTY_README = {
+  收件箱: ["收件箱", "拿不准放哪的东西先放这里；AI 整理出来、要你确认的资料也会放进来。", "对应工作台驾驶舱里的“要你确认的资料”。"],
+  报告: ["报告", "日报、周报会放在这里，由助理按时写。", "对应工作台的报告页。"],
+  关于我: ["关于我", "你是谁、做什么、喜欢怎么被说话，AI 了解你时先读这里。", "你自己写，或者跟 AI 聊完让它整理进来。"],
+  原件: ["原始材料", "聊天、通话、会议记录的原件放这里，只增不改。", "用来核对原话和数字，工作台不出页面。"],
+  项目: ["项目", "有终点的事，一件一份文件。", "对应工作台“我关注的”里的项目。"],
+  客户: ["客户", "付钱或可能付钱的人和公司，一位一份文件。", "对应工作台“我关注的”里的客户。"],
+  产品: ["产品", "卖的东西，一样一份文件，价格写在里面。", "对应工作台“我关注的”里的产品。"],
+};
+export const emptyReadme = (key) => { const r = EMPTY_README[key]; return r ? `# ${r[0]}\n${r[1]}\n${r[2]}\n` : null; };
+
 /** 知识库这边不管的位置：没有就不提 */
 const NOT_OURS = new Set(["助理", "你是谁这一页"]);
 const CLASS_NEW_FOLDER = { 项目: "02-项目", 客户: "10-客户" };
@@ -327,8 +339,9 @@ export function scan(rootIn) {
     const cur = mapping.positions[key];
     if (cur.from === "登记") positions.push({ key, path: cur.path, state: exists(cur.path) ? "已登记" : "登记的找不到了" });
     else if (exists(cur.path)) positions.push({ key, path: cur.path, state: "对得上" });
-    else { const g = findDir(POS_HINT[key]); positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: "没有" }); }
+    else { const g = findDir(POS_HINT[key]); positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: key === "原件" ? "用到时再建" : "没有" }); }
   }
+  // 约定 11.1：原件不对应工作台的页面，没有就登记默认位置、用到时再建，不问、不建空文件夹
   const me = pick("关于我");
   {
     const cur = mapping.positions["你是谁这一页"];
@@ -438,7 +451,7 @@ export function finalize(draft) {
     p.path = cleanPath(p.path);
     if (NOT_OURS.has(p.key)) continue;
     if (p.state === "登记的找不到了") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：档案里登记在 ${p.path}，现在找不到了。搬到别处了就告诉我新位置；要重新建，我在原位置建一个空文件夹`, mkdir: p.path });
-    else if (p.state === "没有") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：没找到。它是${POS_PAGE[p.key]}。要建的话，我只建一个空文件夹 ${p.path}`, mkdir: p.path });
+    else if (p.state === "没有") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：没找到。它是${POS_PAGE[p.key]}。要建的话，我建一个空文件夹 ${p.path}，里面放一份三行的说明`, mkdir: p.path });
   }
   for (const c of plan.classes) {
     c.folder = cleanPath(c.folder);
@@ -475,10 +488,12 @@ export function finalize(draft) {
         return { rel: o.rel, name: o.name, value: "", seen: "", from: "没写" };
       });
       c.fillable = none.map((o) => o.rel);
+      // 补进去的叫法都写进对照（在卖=进行中），不靠默认叫法兜底；直接写阶段名的（“进行中”）不用写
+      for (const f of c.fills) if (f.value && !PHASES.includes(f.value) && !c.statusMap[f.value] && toPhase(c.type, f.value)) c.statusMap[f.value] = toPhase(c.type, f.value);
       for (const f of c.fills) if (f.value && !toPhase(c.type, f.value) && !c.statusMap[f.value]) { const g = statusFromText(c.type, f.value)?.phase || guessPhase(f.value); if (g) c.statusMap[f.value] = g; else if (!c.unmapped?.includes(f.value)) (c.unmapped ||= []).push(f.value); }
       const field = c.statusField || DEFAULT_STATUS_FIELD;
       items.push({ id: `补状态-${c.type}`, kind: "缺一块", type: c.type, field,
-        say: `在${c.type}文件开头各加一行“${field}: …”（${none.length} 份），别的一个字不动` });
+        say: `在${c.type}文件开头各加一小段写上“${field}: …”（${none.length} 份），别的一个字不动` });
     } else { delete c.fills; delete c.fillable; }
   }
   const agents = join(root, "AGENTS.md");
@@ -582,6 +597,7 @@ const statusSay = (c) => {
   // 老板有自己的叫法的，只列他的（默认叫法照样认，不写出来占地方）
   const own = { ...(c.statusMap || {}) };
   for (const f of c.fills || []) if (f.value && !own[f.value]) own[f.value] = toPhase(c.type, f.value) || own[f.value];
+  for (const k of Object.keys(own)) if (own[k] === k) delete own[k]; // 叫法本来就是阶段名的（进行中）不用写
   const map = Object.keys(own).length ? own : TYPE_LIBRARY[c.type];
   const groups = PHASES.map((phase) => [phase, Object.entries(map).filter(([, v]) => v === phase).map(([k]) => k)]).filter(([, from]) => from.length);
   return `状态看开头的“${field}”：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
@@ -594,7 +610,7 @@ const direct = (c, plan) => plan.ours || plan.kind === "旧结构" || (plan.root
 /** 要加进 AGENTS.md 的那一段（全文）：各样东西在哪、状态有哪几种、往来记录记在哪 */
 export function agentsBlock(plan, accept = new Set()) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p]));
-  const has = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")));
+  const has = (p) => ["对得上", "已登记", "叫法不一样", "旧结构"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")) && p.state !== "用到时再建");
   const where = ["关于我", "助理", "收件箱", "原件", "报告"].filter((k) => has(pos[k])).map((k) => `${k}在 \`${pos[k].path}\``);
   const lines = [
     MAP_START,
@@ -615,9 +631,9 @@ export function agentsBlock(plan, accept = new Set()) {
   const parts = [];
   if (inFile.length) parts.push(`${inFile.join("、")}的新往来记在各自文件的“往来记录”末尾，只加一行`);
   const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
-  if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意补的那一行状态，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
+  if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意在开头补的状态，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
-  lines.push(`- 往来记录记在哪：${parts.join("；")}。写之前先列给我看，我确认再写。`);
+  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”和偏好，先列给我看，我确认再写；你写的稿子、报价这类草稿直接存成草稿（标“待确认”），不用问。`);
   lines.push(MAP_END);
   return lines.join("\n");
 }
@@ -730,7 +746,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   const writeParts = [
     plan.profileChanges ? `把上面认的写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : `新建一份 ${plan.profileTarget}`}` : null,
     allSet ? null : plan.hasBlock ? "把 AGENTS.md 里“我的资料在哪”那一段换成新的" : plan.hasAgents ? "在你的 AGENTS.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）" : "新建一份 AGENTS.md，说明各样东西在哪（全文在最后）",
-    fillItems.length ? "把上面的状态补到各自文件的开头（每份只加一行，别的一个字不动）" : null,
+    fillItems.length ? "把上面的状态补到各自文件的开头（加一小段：两行横线中间写一行“状态: …”；已经有这一段的只加那一行；别的一个字不动）" : null,
   ].filter(Boolean);
   const nums = ["①", "②", "③"];
   if (writeParts.length) asks.push(`同意我${writeParts.length > 1 ? `做这 ${writeParts.length} 件事吗：${writeParts.map((x, i) => `${nums[i]} ${x}`).join("；")}` : `${writeParts[0]}吗`}？不想动 AGENTS.md 也行，说一声，登记照写。`);
@@ -738,8 +754,10 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   if (builds.length) asks.push(`${none.length ? `${none.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有，要不要各建一个空文件夹` : ""}${none.length && lack.length ? "，再" : lack.length ? "要不要" : ""}${lack.length ? `补${lack.map((i) => (i.id === "补总目录" ? "一张总目录 index.md（每个对象一行、链到原文件）" : i.say)).join("、")}` : ""}？`);
   out.push("要你定的：");
   if (asks.length) asks.forEach((x, i) => out.push(`${i + 1}. ${x}`)); else out.push("（没有）");
-  const rec = [unsure.length ? `${unsure.map((u) => u.name).join("、")}算进行中` : null].filter(Boolean);
-  if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”也可以只挑几条。我收到你的回答才动手。${nothing ? "" : ""}`);
+  // 拿不准的，按原文各给一个倾向：原文说过已经没续、不合作了的倾向已结束；只是有点悬、可能怎样的，还没说结束，倾向进行中
+  const lean = (u) => (/没续|没再合作|已经不合作|不合作了|流失/.test(u.seen) && !/可能|也许|说不定|怕/.test(u.seen) ? "已结束" : "进行中");
+  const rec = unsure.map((u) => `${u.name}算${lean(u)}`);
+  if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”${rec.length ? `（${unsure.map((u) => `${u.name}${lean(u) === "已结束" ? "原文说已经没续了" : "还没说结束"}`).join("，")}；照你的实际情况改。）` : ""}也可以只挑几条。我收到你的回答才动手。`);
   else out.push("", "你确认以后我才动手。");
   out.push("");
 
@@ -750,9 +768,9 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   if (optional.length) out.push("可以不答的小事", ...optional.map((x) => `- ${x}`), "");
   if (full) {
     const secs = profileSections(plan, accept);
-    out.push(`要写进 ${plan.profileTarget} 的登记${plan.profile ? "（只动这几节，别的内容不动）" : "（新建这份文件）"}：`, "");
+    out.push(`都按你说的办时，要写进 ${plan.profileTarget} 的登记${plan.profile ? "（只动这几节，别的内容不动）" : "（新建这份文件）"}：`, "");
     for (const [t, b2] of Object.entries(secs)) out.push(`## ${t}`, "", b2, "");
-    out.push("要加进 AGENTS.md 的全文：", "", agentsBlock(plan, accept), "");
+    out.push(`都按你说的办时，${plan.hasAgents ? "要加进 AGENTS.md 的" : "新建的 AGENTS.md 里"}全文：`, "", agentsBlock(plan, accept), "");
   }
   const ids = plan.items.map((i) => i.id);
   if (ids.length) out.push(`（给 AI：老板同意写登记就带 --write；不同意动 AGENTS.md 加 --no-map；补状态是 --accept ${fillItems.map((i) => i.id).join(",") || "（无）"}；建文件夹和总目录是 --accept ${[...none, ...lack].map((i) => i.id).join(",") || "（无）"}。拿不准的状态，老板说了以后用 --set "名称=他说的" 带上，比如 --set "半亩书店=进行中"。）`);
@@ -802,7 +820,11 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   if (unknown.length) throw new Error(`这几项不在清单里：${unknown.join("、")}（清单里有：${plan.items.map((i) => i.id).join("、") || "没有可选的项"}）`);
   const todo = [];
   const logDir = plan.positions.find((p) => p.key === LOG_KEY)?.path || null;
-  for (const i of plan.items) if (i.mkdir && ok(i.id)) todo.push({ op: "mkdir", path: i.mkdir, say: `建文件夹 ${i.mkdir}` });
+  for (const i of plan.items) if (i.mkdir && ok(i.id)) {
+    todo.push({ op: "mkdir", path: i.mkdir, say: `建文件夹 ${i.mkdir}` });
+    const readme = emptyReadme(i.id.replace(/^建-/, ""));
+    if (readme && !isFile(join(root, i.mkdir, "README.md"))) todo.push({ op: "write", path: `${i.mkdir}/README.md`, text: readme, say: `在 ${i.mkdir} 里放一份三行的说明（放什么、对应工作台哪一页）` });
+  }
   const profAbs = join(root, plan.profileTarget);
   const strict = (rel) => { try { return readRuleText(join(root, rel)); } catch (e) { throw new Error(`${rel}：${e.message}`); } };
   const before = isFile(profAbs) ? strict(plan.profileTarget) : null;
@@ -896,16 +918,17 @@ export function main(argv) {
     console.log(JSON.stringify(withFills, null, 2));
     return 0;
   }
-  if (!o.write) { console.log(report(plan, { full: true, accept: o.accept })); return 0; }
+  // 预览给的就是“都按你说的办”时要写下的全文
+  if (!o.write) { console.log(report(plan, { full: true, accept: o.accept.size ? o.accept : new Set(["all"]) })); return 0; }
   const { todo, backupDir } = apply(plan, { accept: o.accept, map: o.map });
   const done = finalize({ ...draft, profile: plan.profileTarget });
   console.log([
     todo.length ? `结论：登记好了，改了 ${todo.length} 处，你原有的文件夹和文件没有搬、没有改名。` : "结论：没有要改的，登记已经是最新的。",
+    ...(backupDir ? [`改之前的原文件都备份了，在：${backupDir}（在你的用户文件夹里，不在知识库里；要恢复哪份，把它复制回原来的位置）`] : []),
     "",
     "下一步：要搭工作台的话，把下面这段话发给 AI（改了 AGENTS.md 的，要新开对话才生效）：",
     nextWords(done),
     ...(todo.length ? ["", "—— 下面是明细 ——", "做了这些：", ...todo.map((t, i) => `${i + 1}. ${t.say}`)] : []),
-    ...(backupDir ? [`改之前的原文件备份在：${backupDir}`] : []),
     ...(o.map ? [] : ["AGENTS.md 这次没加那一段：AI 在别的对话里不会自动知道各样东西在哪，工作台照常能读登记。"]),
   ].join("\n"));
   return 0;

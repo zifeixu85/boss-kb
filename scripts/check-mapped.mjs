@@ -25,7 +25,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
   errors.push(...m.problems.map((p) => `登记有问题：${p}`));
   for (const key of POSITION_KEYS) {
     const p = m.positions[key];
-    if (p.from !== "登记" || key === LOG_KEY) continue;
+    if (p.from !== "登记" || key === LOG_KEY || key === "原件") continue; // 往来记录、原件用到时再建（约定 11.1）
     if (existsSync(join(root, p.path))) continue;
     // 助理、“你是谁这一页”不归知识库这边管：登记了但现在没有，只提醒
     (["你是谁这一页", "助理"].includes(key) ? warnings : errors).push(`“位置”表里登记的${key}（${p.path}）现在没有：搬走了就改登记，说“检查一下我的知识库”`);

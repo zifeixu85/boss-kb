@@ -263,7 +263,7 @@ test("升级检查：有文件但没写状态——提议补，逐份列出来�
   const draft = scan(root);
   let p = finalize(draft);
   const item = p.items.find((i) => i.id === "补状态-项目");
-  assert.match(item.say, /开头各加一行“status: …”（2 份）/);
+  assert.match(item.say, /开头各加一小段写上“status: …”（2 份）/);
   assert.deepEqual(cls(p, "项目").fills.map((f) => f.value), ["", ""]);
   // 老板只说了其中一份
   cls(draft, "项目").fills = [{ rel, value: "waiting" }];
@@ -1106,7 +1106,7 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
   assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);
   assert.match(text, /拿不准算哪个阶段：云杉物流（原文“有点悬”）；松果设计（原文“去年合作过今年没续”）/);
-  assert.match(text, /可以直接回一句：“都按你说的办，云杉物流、松果设计算进行中。”/);
+  assert.match(text, /可以直接回一句：“都按你说的办，云杉物流算进行中，松果设计算已结束。”（云杉物流还没说结束，松果设计原文说已经没续了；照你的实际情况改。）/, "拿不准的按原文各给一个倾向，说明依据");
   assert.equal(cls(p, "客户").fills.find((f) => f.rel.endsWith("云杉物流.md")).value, "", "一句话的判断不替老板填");
   assert.doesNotMatch(text, /相对日期|负责人|期限/);
   // 照着正文补上状态以后，工作台按阶段分得出来
@@ -1161,7 +1161,7 @@ test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总
   const qs = first.slice(first.indexOf("要你定的：")).split("\n").filter((l) => /^\d+\. /.test(l));
   assert.equal(qs.length, 3, qs.join("\n"));
   assert.match(qs[0], /拿不准算哪个阶段：半亩书店（原文“有点悬，店长说年底可能不续了”）；栖木咖啡/);
-  assert.match(first, /可以直接回一句：“都按你说的办，半亩书店、栖木咖啡算进行中。”/);
+  assert.match(first, /可以直接回一句：“都按你说的办，半亩书店算进行中，栖木咖啡算已结束。”/);
   assert.doesNotMatch(first, /\[|草案|脚本|相对日期|负责人/);
 });
 
@@ -1183,8 +1183,66 @@ test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算�
   const m = readMapping(root);
   assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "客户")).map((o) => `${o.name}:${o.status}`).sort(), ["云栖联合办公:未开始", "半亩书店:进行中", "栖木咖啡:进行中", "澄心牙科:进行中", "青岚设计:进行中"]);
   const agents = read(root, "AGENTS.md");
-  assert.match(agents, /除了升级检查时我同意补的那一行状态，AI 只读不改/);
+  assert.match(agents, /除了升级检查时我同意在开头补的状态，AI 只读不改/);
+  assert.match(agents, /你写的稿子、报价这类草稿直接存成草稿/, "约定 11.3");
+  assert.doesNotMatch(agents, /原件/, "原件用到时再建，那段里不提（约定 11.1）");
   assert.match(agents, /报了价没回算未开始/, "状态写的是老板自己的说法");
   assert.doesNotMatch(agents, /沉默|筹备|搁着/, "不列我们的默认叫法");
   assert.doesNotMatch(agents, /产品的新往来记在各自文件/, "老板自己的文件，写法和默认一样也只读");
+});
+
+// ---------- 约定 v0.9 第 11 节 ----------
+test("约定 11.1：升级检查不问、不建原件文件夹；登记默认位置，用到时再建", () => {
+  const root = kb({ "客户/张总.md": "# 张总\n在合作。\n" });
+  const p = plan(root);
+  assert.equal(pos(p, "原件").state, "用到时再建");
+  assert.ok(!p.items.some((i) => i.id === "建-原件"));
+  assert.doesNotMatch(report(p).slice(0, report(p).indexOf("—— 下面是明细")), /原件|原始材料/);
+  apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.ok(!existsSync(join(root, "99-原始材料")));
+  assert.equal(readMapping(root).positions.原件.path, "99-原始材料", "位置表里登记默认位置");
+  assert.doesNotMatch(read(root, "AGENTS.md"), /原件/);
+  assert.deepEqual(checkKnowledgeBase(root).errors, []);
+});
+
+test("约定 11.2：升级检查和新建空库建出来的空文件夹各放一份三行以内的说明；说明不会被认成对象", () => {
+  const root = kb({ "客户/张总.md": "# 张总\n" });
+  apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
+  for (const d of ["00-收件箱", "90-日志与报告"]) {
+    const t = read(root, `${d}/README.md`);
+    assert.ok(t.trim().split("\n").length <= 3, d);
+    assert.match(t, /工作台/);
+  }
+  assert.match(read(root, "00-收件箱/README.md"), /要你确认的资料/);
+  const fresh = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(fresh, { date: "2026-11-26" });
+  for (const l of NEW_LAYERS) assert.ok(read(fresh, `${l.id}/README.md`).trim().split("\n").length <= 3, l.id);
+  assert.match(read(fresh, "10-客户/README.md"), /对应工作台“我关注的”里的客户/);
+  const m = readMapping(fresh);
+  for (const c of m.classes) assert.equal(listObjects(fresh, c).length, 0, `${c.type} 的说明不算对象`);
+  write(fresh, "02-项目/甲/README.md", "---\n类型: 项目\n名称: 甲\n状态: 进行中\n---\n");
+  assert.deepEqual(listObjects(fresh, m.classes[0]).map((o) => o.name), ["甲"], "文件夹里的 README 是这个对象本身，照认");
+});
+
+test("约定 11.3：草稿直接存，记偏好、改记录仍要确认——地图、核心规矩、新库的 AGENTS.md 都这么写", () => {
+  const fresh = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(fresh, { date: "2026-11-26" });
+  const rules = readFileSync(join(SCRIPTS, "mine-skill.mjs"), "utf8");
+  for (const t of [read(fresh, "AGENTS.md"), rules]) {
+    assert.match(t, /稿子、报价这类草稿/);
+    assert.match(t, /不用问/);
+    assert.match(t, /说“确认”(再|才)写/);
+  }
+});
+
+test("预览就是都同意时要写下的全文；补进去的叫法写进状态对照；备份位置写在最前面", () => {
+  const root = kb(MUJIN);
+  rmSync(join(root, "AGENTS.md"));
+  const preview = cli(root).stdout;
+  const block = preview.slice(preview.indexOf(MAP_START), preview.indexOf(MAP_END) + MAP_END.length);
+  const r = cli(root, "--write", "--accept", "all", "--set", "半亩书店=进行中,栖木咖啡=已结束");
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(read(root, "AGENTS.md").trim(), block.trim(), "写进去的和预览一字不差");
+  assert.match(read(root, "知识库档案.md"), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
+  assert.match(r.stdout.split("\n")[1], /^改之前的原文件都备份了，在：.+（在你的用户文件夹里，不在知识库里/, "第二行就说备份在哪");
 });

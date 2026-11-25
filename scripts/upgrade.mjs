@@ -10,14 +10,14 @@
 //   node upgrade.mjs "<知识库>" [--plan …] --write [--accept 建-助理,补状态-项目] [--no-map]
 //       老板确认后才带 --write：写对照表；AGENTS.md 加一段（--no-map 不加）；--accept 里点名的补和建才做（all 是全部）
 // 退出码：0 正常，1 参数或草案不对，2 文件夹不存在。
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, lstatSync, writeFileSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED,
-  readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable,
+  readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE,
 } from "./mapping.mjs";
-import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic } from "./access-lib.mjs";
+import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 
 export const MAP_START = "<!-- 知识库对照 开始｜由老板知识库的升级检查维护，再检查一次会整段替换；我自己的话写在这段外面 -->";
 export const MAP_END = "<!-- 知识库对照 结束 -->";
@@ -28,6 +28,7 @@ export const TRIGGER = "检查一下我的知识库";
 const SKIP = new Set(["工作台", "node_modules", ".git", ".obsidian", ".trash"]);
 const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+const isLinkPath = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
 const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "未知");
 const base = (rel) => rel.split("/").pop();
 
@@ -97,7 +98,7 @@ function listDirs(root, depth, noRead) {
     for (const name of names) {
       if (name.startsWith(".") || SKIP.has(name)) continue;
       const r = rel ? `${rel}/${name}` : name;
-      if (!isDir(join(root, r)) || blocked(r)) continue;
+      if (isLinkPath(join(root, r)) || !isDir(join(root, r)) || blocked(r)) continue;
       out.push({ rel: r, level });
       if (level < depth) walk(r, level + 1);
     }
@@ -334,10 +335,45 @@ export function scan(rootIn) {
 }
 
 /** 草案补齐成能出清单、能写的样子：数对象、列出要补要建的项 */
+/** 草案是 AI 改过带回来的，里面的路径和文字都要查：不出知识库（顺着链接也不出）、不带换行和竖线 */
+function checkDraft(root, plan) {
+  const bad = (what) => { throw new Error(`草案里${what}。这次不做：改好草案再来。`); };
+  const inside = (p) => safeRel(p) && realInside(root, join(root, p));
+  const abs = (v) => /^\s*([\\/]|[A-Za-z]:)/.test(String(v || ""));
+  const plain = (v) => typeof v === "string" && !/[\r\n|]/.test(v);
+  if (!Array.isArray(plan.positions) || !Array.isArray(plan.classes)) bad("少了 positions 或 classes");
+  for (const key of POSITION_KEYS) if (plan.positions.filter((p) => p.key === key).length !== 1) bad(`“${key}”这个位置要有、而且只能有一个`);
+  for (const p of plan.positions) {
+    if (!POSITION_KEYS.includes(p.key)) bad(`有个不认识的位置“${p.key}”`);
+    if (!plain(p.path) || abs(p.path) || !inside(cleanPath(p.path))) bad(`“${p.key}”的位置要写知识库里面的文件夹（现在是 ${p.path}）`);
+  }
+  const seen = new Set();
+  for (const c of plan.classes) {
+    if (!TYPE_LIBRARY[c.type]) bad(`的“${c.type}”不在类型库里`);
+    if (seen.has(c.type)) bad(`“${c.type}”写了两次`);
+    seen.add(c.type);
+    if (!plain(c.folder) || abs(c.folder) || !cleanPath(c.folder) || !inside(cleanPath(c.folder))) bad(`${c.type}的文件夹要写知识库里面的（现在是 ${c.folder || "空的"}）`);
+    for (const pat of c.patterns || []) if (!plain(pat) || abs(pat) || /[；;]/.test(pat) || !safeRel(cleanPath(pat).replace(/\*/g, "x"))) bad(`${c.type}的“文件怎么认”写法不对：${pat}`);
+    for (const v of [c.nameFrom || "", c.statusField || "", c.confirm || ""]) if (!plain(v)) bad(`${c.type}有一格里带了换行或竖线`);
+    if (c.statusField && /[:：\s]/.test(c.statusField)) bad(`${c.type}的状态看哪一行，写的不像一个名字：${c.statusField}`);
+    for (const [k, v] of Object.entries(c.statusMap || {})) {
+      if (!plain(k) || /[=；;]/.test(k) || !k.trim()) bad(`${c.type}的状态对照里有个值写法不对：${k}`);
+      if (!TYPE_LIBRARY[c.type].includes(v)) bad(`${c.type}的状态对照“${k}=${v}”：${c.type}只有 ${TYPE_LIBRARY[c.type].join("、")}`);
+    }
+    for (const v of [...Object.values(c.names?.sections || {}), ...Object.values(c.names?.fields || {}).flat()]) if (!plain(v) || !v.trim()) bad(`${c.type}的叫法里有一格带了换行或竖线`);
+  }
+}
+
 export function finalize(draft) {
   const root = resolve(draft.root);
   const exists = (p) => existsSync(join(root, p));
   const plan = structuredClone(draft);
+  // 知识库是哪种、登记写在哪，按磁盘上的来，不信草案
+  const now = readMapping(root);
+  plan.kind = now.old ? "旧结构" : now.profile ? "个人助理版" : "自己的结构";
+  plan.profile = now.profile?.path || null;
+  if (plan.profile && ![ROOT_PROFILE, OLD_PROFILE].includes(plan.profile)) throw new Error("登记只能写在 知识库档案.md 或 01-AI协作/建库档案.md。");
+  checkDraft(root, plan);
   plan.profileTarget = plan.profile || ROOT_PROFILE;
   const logDir = plan.positions.find((p) => p.key === LOG_KEY)?.path || null;
   const items = [];
@@ -347,11 +383,9 @@ export function finalize(draft) {
     else if (p.state === "没有" && p.key !== "你是谁这一页") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：没找到。对应工作台的${POS_PAGE[p.key]}。要建的话，我只建一个空文件夹 ${p.path}，里面的内容以后用“我的助理”来做`, mkdir: p.path });
   }
   for (const c of plan.classes) {
-    if (!TYPE_LIBRARY[c.type]) throw new Error(`草案里的“${c.type}”不在类型库里`);
     c.folder = cleanPath(c.folder);
     c.patterns = (c.patterns || []).map(cleanPath).filter(Boolean);
     c.names = { sections: {}, fields: {}, stripDate: false, writable: false, ...(c.names || {}) };
-    for (const [k, v] of Object.entries(c.statusMap || {})) if (!TYPE_LIBRARY[c.type].includes(v)) throw new Error(`草案里${c.type}的状态对照“${k}=${v}”：${c.type}只有 ${TYPE_LIBRARY[c.type].join("、")}`);
     if (c.state === "没有" && !exists(c.folder)) {
       c.count = 0; c.by = {};
       items.push({ id: `建-${c.type}`, kind: "没有", say: `${c.type}：没找到放${c.type}的地方。对应工作台“我关注的”里的${c.type}页。要建的话，我建一个空文件夹 ${c.folder}，以后一个${c.type}一份文件`, mkdir: c.folder });
@@ -365,9 +399,10 @@ export function finalize(draft) {
     if (none.length) {
       const known = new Map((c.fills || []).map((f) => [f.rel, f.value || ""]));
       c.fills = none.map((o) => ({ rel: o.rel, value: known.get(o.rel) || "" }));
+      c.fillable = none.map((o) => o.rel);
       const field = c.statusField || DEFAULT_STATUS_FIELD;
       items.push({ id: `补状态-${c.type}`, kind: "缺一块", say: `${c.type}有 ${none.length} 份没写状态，工作台上会显示“没标”。要补的话，在这几份文件的开头各加一行“${field}: <你说的状态>”（可选：${Object.keys(c.statusMap || {}).filter((k) => k !== c.statusMap[k]).join("、") || TYPE_LIBRARY[c.type].join("、")}），别的一个字不动：${none.slice(0, 8).map((o) => o.rel).join("；")}${none.length > 8 ? ` 等 ${none.length} 份` : ""}`, type: c.type });
-    } else delete c.fills;
+    } else { delete c.fills; delete c.fillable; }
   }
   const agents = join(root, "AGENTS.md");
   plan.hasAgents = isFile(agents);
@@ -403,19 +438,39 @@ export function profileSections(plan, accept = new Set()) {
   return out;
 }
 
-/** 把几个小节写进档案文本：已有的小节整节换掉，没有的加在末尾；别的内容不动 */
-export function upsertSections(text, secs) {
+/** 档案里已有同名小节时，认不认得出是登记的那张表：表头前几格要对上 */
+const SECTION_HEADS = { 位置: POSITION_HEAD, 我关注的: FOCUS_HEAD.slice(0, 3) };
+const rowCells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+/**
+ * 把几个小节写进档案文本：没有的加在末尾；已有的只换里面那张表，表外面的字不动。
+ * 已有的小节里不是登记的那张表（老板自己写了一节同名的）：不改，报出来请老板定。BOM 和换行符照原样。
+ */
+export function upsertSections(original, secs) {
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const text = bom ? original.slice(1) : original;
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   let lines = text.replace(/\r\n/g, "\n").split("\n");
   const toAdd = [];
   for (const [title, bodyText] of Object.entries(secs)) {
     const sec = sections(lines.join("\n")).find((s) => s.title === title);
     if (!sec) { toAdd.push([title, bodyText]); continue; }
-    lines = [...lines.slice(0, sec.start + 1), "", ...bodyText.split("\n"), "", ...lines.slice(sec.end)];
+    const first = lines.findIndex((l, i) => i > sec.start && i < sec.end && l.trim().startsWith("|"));
+    if (first < 0) {
+      if (lines.slice(sec.start + 1, sec.end).some((l) => l.trim())) throw new Error(`档案里已经有一节叫“${title}”，里面不是登记的那张表。为了不盖掉它，这次不改：问老板这一节是做什么的，改个名字或挪开以后再来。`);
+      lines = [...lines.slice(0, sec.start + 1), "", ...bodyText.split("\n"), "", ...lines.slice(sec.end)];
+      continue;
+    }
+    const want = SECTION_HEADS[title] || NAMES_HEAD;
+    const got = rowCells(lines[first]);
+    if (want.some((h, i) => got[i] !== h)) throw new Error(`档案里“${title}”这一节的表头是“${got.join(" | ")}”，不是登记用的“${want.join(" | ")}”。为了不盖掉它，这次不改：问老板这张表是做什么的。`);
+    let last = first;
+    while (last + 1 < sec.end && lines[last + 1].trim().startsWith("|")) last += 1;
+    lines = [...lines.slice(0, first), ...bodyText.split("\n"), ...lines.slice(last + 1)];
   }
   let out = lines.join("\n").replace(/\n+$/, "\n");
   for (const [title, bodyText] of toAdd) out += `${out.endsWith("\n") ? "" : "\n"}\n## ${title}\n\n${bodyText}\n`;
-  return eol === "\n" ? out : out.replace(/\n/g, eol);
+  return bom + (eol === "\n" ? out : out.replace(/\n/g, eol));
 }
 
 const NEW_PROFILE = (d) => `# 知识库档案\n\n这份知识库的登记：各样东西在哪、每类怎么认。${d} 由老板知识库的升级检查写下；原有的文件夹和文件没有改名、没有搬动。AI 和工作台都按这份来读。\n`;
@@ -523,12 +578,24 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   return out.join("\n");
 }
 
-function insertStatus(text, field, value) {
-  const t = text.replace(/^﻿/, "");
+/** 在文件开头加一行状态。开头那几行的认法和读的时候一样（两行单独的 ---）；BOM 和换行符照原样。改不了的抛错，不硬改 */
+export function insertStatus(original, field, value) {
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const t = bom ? original.slice(1) : original;
   const eol = t.includes("\r\n") ? "\r\n" : "\n";
-  const m = t.match(/^---\r?\n[\s\S]*?\r?\n---/);
-  if (!m) return `---${eol}${field}: ${value}${eol}---${eol}${eol}${t}`;
-  return `${m[0].slice(0, -3)}${field}: ${value}${eol}---${t.slice(m[0].length)}`;
+  const lines = t.split(/\r?\n/);
+  const close = lines[0] === "---" ? lines.findIndex((l, i) => i > 0 && l === "---") : -1;
+  if (close < 0) {
+    if (lines[0] === "---") throw new Error("开头有一行 --- 但没找到结束的那一行，我不敢动");
+    return `${bom}---${eol}${field}: ${value}${eol}---${eol}${eol}${t}`;
+  }
+  const at = lines.findIndex((l, i) => i > 0 && i < close && new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`).test(l));
+  if (at > 0) {
+    const empty = lines[at].slice(field.length + 1).trim() === "" && !/^\s+-\s/.test(lines[at + 1] || "");
+    if (!empty) throw new Error(`开头已经有“${field}”这一行了，写法我认不出，不重复加`);
+    lines[at] = `${field}: ${value}`;
+  } else lines.splice(close, 0, `${field}: ${value}`);
+  return bom + lines.join(eol);
 }
 
 function indexText(plan, root, logDir) {
@@ -556,7 +623,8 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   const logDir = plan.positions.find((p) => p.key === LOG_KEY)?.path || null;
   for (const i of plan.items) if (i.mkdir && ok(i.id)) todo.push({ op: "mkdir", path: i.mkdir, say: `建文件夹 ${i.mkdir}` });
   const profAbs = join(root, plan.profileTarget);
-  const before = isFile(profAbs) ? readFileSync(profAbs, "utf8") : null;
+  const strict = (rel) => { try { return readRuleText(join(root, rel)); } catch (e) { throw new Error(`${rel}：${e.message}`); } };
+  const before = isFile(profAbs) ? strict(plan.profileTarget) : null;
   const after = upsertSections(before ?? NEW_PROFILE(today()), profileSections(plan, accept));
   if (after !== before) todo.push({ op: "write", path: plan.profileTarget, text: after, say: before === null ? `新建 ${plan.profileTarget}，写下登记` : `在 ${plan.profileTarget} 里写下登记（只动“位置”“我关注的”“叫法”这几节）` });
   for (const c of plan.classes) {
@@ -566,30 +634,48 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
     for (const f of c.fills) {
       if (!f.value) continue;
       if (!allowed.has(f.value)) throw new Error(`${f.rel} 要补的状态“${f.value}”不认识（${c.type}可以写：${[...allowed].join("、")}）`);
-      todo.push({ op: "write", path: f.rel, text: insertStatus(readFileSync(join(root, f.rel), "utf8"), field, f.value), say: `在 ${f.rel} 开头加一行“${field}: ${f.value}”` });
+      if (!c.fillable?.includes(f.rel)) throw new Error(`${f.rel} 不在这次要补状态的文件里`);
+      let text;
+      try { text = insertStatus(strict(f.rel), field, f.value); } catch (e) { throw new Error(`${f.rel} 补不了状态：${e.message.replace(`${f.rel}：`, "")}`); }
+      todo.push({ op: "write", path: f.rel, text, say: `在 ${f.rel} 开头加一行“${field}: ${f.value}”` });
     }
   }
   if (ok("补总目录") && plan.items.some((i) => i.id === "补总目录")) todo.push({ op: "write", path: "index.md", text: indexText(plan, root, logDir), say: "新建 index.md（总目录）" });
   if (map) {
     const file = join(root, "AGENTS.md");
-    const old = isFile(file) ? readFileSync(file, "utf8") : "";
+    const old = isFile(file) ? strict("AGENTS.md") : "";
     const next = upsertAgents(old, agentsBlock(plan, accept));
     if (next !== old) todo.push({ op: "write", path: "AGENTS.md", text: next, say: old ? (plan.hasBlock ? "AGENTS.md 里那一段换成新的" : "在 AGENTS.md 末尾加一段") : "新建 AGENTS.md" });
   }
-  if (dryRun) return { todo, backupDir: null };
-  let backupDir = null;
+  // 写之前再查一遍：每个位置都在知识库里面（顺着链接也不出去），同一份文件只改一次
+  const paths = new Set();
   for (const t of todo) {
     const abs = join(root, t.path);
-    if (t.op === "mkdir") { mkdirSync(abs, { recursive: true }); continue; }
-    if (isFile(abs)) {
-      if (!backupDir) { backupDir = join(backupRoot, `${stamp()}-升级检查`); mkdirSync(backupDir, { recursive: true }); }
-      mkdirSync(dirname(join(backupDir, t.path)), { recursive: true });
-      copyFileSync(abs, join(backupDir, t.path));
-    }
-    mkdirSync(dirname(abs), { recursive: true });
-    writeTextAtomic(abs, t.text);
+    if (!safeRel(cleanPath(t.path)) || !realInside(root, abs)) throw new Error(`${t.path} 不在知识库里面（或者是一个指到外面的链接），不动它。`);
+    if (paths.has(abs)) throw new Error(`${t.path} 这次要改两回，不对劲，先停下。`);
+    paths.add(abs);
   }
-  if (backupDir) writeFileSync(join(backupDir, "说明.txt"), `这是老板知识库升级检查在 ${stamp()} 改动之前留的备份，知识库：${root}\n要恢复哪份，把这里的同名文件复制回知识库里原来的位置。\n`, "utf8");
+  if (dryRun) return { todo, backupDir: null };
+  // 先把要改的原文件全部备份好、写好说明，再动手
+  const olds = todo.filter((t) => t.op === "write" && isFile(join(root, t.path)));
+  let backupDir = null;
+  if (olds.length) {
+    mkdirSync(backupRoot, { recursive: true });
+    backupDir = mkdtempSync(join(backupRoot, `${stamp()}-升级检查-`));
+    for (const t of olds) { mkdirSync(dirname(join(backupDir, t.path)), { recursive: true }); copyFileSync(join(root, t.path), join(backupDir, t.path)); }
+    writeFileSync(join(backupDir, "说明.txt"), `这是老板知识库升级检查在 ${stamp()} 改动之前留的备份，知识库：${root}\n要恢复哪份，把这里的同名文件复制回知识库里原来的位置。\n备份了这几份：\n${olds.map((t) => `- ${t.path}`).join("\n")}\n`, "utf8");
+  }
+  const done = [];
+  for (const t of todo) {
+    const abs = join(root, t.path);
+    try {
+      mkdirSync(t.op === "mkdir" ? abs : dirname(abs), { recursive: true });
+      if (t.op === "write") writeTextAtomic(abs, t.text);
+    } catch (e) {
+      throw new Error(`做到“${t.say}”时出错了（${e.code || e.message}）。已经做完的：${done.join("；") || "还没有"}。${backupDir ? `改之前的原文件都在 ${backupDir}。` : ""}`);
+    }
+    done.push(t.say);
+  }
   return { todo, backupDir };
 }
 
@@ -620,7 +706,12 @@ export function main(argv) {
   if (!isDir(root)) { console.log(`找不到这个文件夹：${root}\n请老板确认知识库放在哪个文件夹。`); return 2; }
   const draft = o.plan ? { ...JSON.parse(readFileSync(o.plan, "utf8")), root } : scan(root);
   const plan = finalize(draft);
-  if (o.json && !o.write) { console.log(JSON.stringify(draft, null, 2)); return 0; }
+  if (o.json && !o.write) {
+    // 草案带上没写状态的每一份文件（清单里只列前几份），好让 AI 逐份填老板说的值
+    const withFills = { ...draft, classes: draft.classes.map((c) => { const f = plan.classes.find((x) => x.type === c.type)?.fills; return f ? { ...c, fills: f } : c; }) };
+    console.log(JSON.stringify(withFills, null, 2));
+    return 0;
+  }
   if (!o.write) { console.log(report(plan, { full: true, accept: o.accept })); return 0; }
   const { todo, backupDir } = apply(plan, { accept: o.accept, map: o.map });
   const done = finalize({ ...draft, profile: plan.profileTarget });

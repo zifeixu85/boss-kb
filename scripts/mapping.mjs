@@ -2,7 +2,7 @@
 // 各样东西在哪（“位置”表）、每类对象怎么认（“我关注的”表）、每类自己的叫法（“叫法：<类>”小节）。
 // 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
 // 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 
 /** 类型库（约定 2.1）：工作台和本 Skill 各带一份同样的；改了要升版本 */
@@ -59,22 +59,22 @@ const isFile = (p) => { try { return statSync(p).isFile(); } catch { return fals
 const yes = (s) => /^(是|可写|yes|true|开)$/i.test(String(s || "").trim());
 export const cleanPath = (s) => String(s ?? "").trim().replace(/^`|`$/g, "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 const isAbs = (raw) => /^\s*`?([\\/]|[A-Za-z]:)/.test(String(raw || ""));
-const safeRel = (s) => Boolean(s) && !s.split("/").includes("..") && !/^[A-Za-z]:/.test(s) && !s.split("/").some((p) => p.startsWith(".") || SKIP.has(p));
+export const safeRel = (s) => Boolean(s) && !s.split("/").includes("..") && !/^[A-Za-z]:/.test(s) && !s.split("/").some((p) => p.startsWith(".") || SKIP.has(p));
 
 /** 拆一行表格（不处理转义的 |：对照表的格子里不该有） */
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replace(/^`|`$/g, ""));
 
 /** 文本按二级标题切成小节：[{ title, start, end, body }]，start/end 是行号（end 不含） */
 export function sections(text) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const out = [];
+  const lines = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
+  const marks = []; // 一级、二级标题都算一节的结束；只有二级标题是小节
   let fence = false;
   lines.forEach((l, i) => {
-    if (/^\s*```/.test(l)) fence = !fence;
-    if (!fence && /^##\s+\S/.test(l)) out.push({ title: l.replace(/^##\s+/, "").trim(), start: i });
+    if (/^\s*(```|~~~)/.test(l)) fence = !fence;
+    if (!fence && /^#{1,2}\s+\S/.test(l)) marks.push({ title: l.replace(/^#+\s+/, "").trim(), start: i, h2: l.startsWith("## ") });
   });
-  out.forEach((s, k) => { s.end = k + 1 < out.length ? out[k + 1].start : lines.length; s.body = lines.slice(s.start + 1, s.end).join("\n"); });
-  return out;
+  marks.forEach((s, k) => { s.end = k + 1 < marks.length ? marks[k + 1].start : lines.length; s.body = lines.slice(s.start + 1, s.end).join("\n"); });
+  return marks.filter((s) => s.h2).map(({ title, start, end, body }) => ({ title, start, end, body }));
 }
 
 /** 某个小节里的表：{ head, rows }；没有这一节返回 null，有节没表返回空表 */
@@ -278,8 +278,13 @@ export function objectStatus(fm, cls) {
 }
 
 /** 只读文件开头那一小块（不通读）：最多 limit 个字节 */
-export function readHead(abs, limit = 6000) {
-  try { return readFileSync(abs, "utf8").slice(0, limit); } catch { return ""; }
+export function readHead(abs, limit = 16384) {
+  let fd;
+  try {
+    fd = openSync(abs, "r");
+    const buf = Buffer.alloc(limit);
+    return buf.subarray(0, readSync(fd, buf, 0, limit, 0)).toString("utf8");
+  } catch { return ""; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 /**

@@ -2,7 +2,7 @@
 // 对照表（mapping.mjs）和升级检查（upgrade.mjs）。三份假数据在 fixtures/：升级-旧结构、升级-新结构、升级-自定义。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, cpSync, readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, cpSync, readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -12,7 +12,7 @@ import {
   readMapping, listObjects, matchFiles, objectName, objectStatus, parseStatusMap, parsePatterns, sectionTable, classOf, writable, logFileFor,
   POSITION_KEYS, DEFAULT_POSITIONS, LOG_KEY, FOCUS_HEAD, TYPE_LIBRARY, DATED_HEADINGS, NO_STATUS, UNSORTED,
 } from "../mapping.mjs";
-import { scan, finalize, report, apply, profileSections, agentsBlock, upsertAgents, upsertSections, nextWords, MAP_START, MAP_END, TRIGGER } from "../upgrade.mjs";
+import { scan, finalize, report, apply, profileSections, upsertAgents, upsertSections, insertStatus, nextWords, MAP_START, MAP_END, TRIGGER } from "../upgrade.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = join(HERE, "..");
@@ -409,11 +409,118 @@ test("升级检查：AGENTS.md 那一段——没有就新建，有就整段换�
   assert.doesNotMatch(upsertAgents("a\r\nb\r\n", block), /[^\r]\n/, "原来用 \\r\\n 的照样用");
 });
 
-test("升级检查：往档案里写小节——已有的整节换，没有的加在末尾，别的小节原样", () => {
-  const text = "# 档案\n\n## 类型画像\n卖茶。\n\n## 位置\n\n旧的\n\n## 已完成\n- 搭好骨架\n";
-  const out = upsertSections(text, { 位置: "| 是什么 | 在哪 |", "叫法：项目": "| 标准 | 我的叫法 |" });
-  assert.equal(out, "# 档案\n\n## 类型画像\n卖茶。\n\n## 位置\n\n| 是什么 | 在哪 |\n\n## 已完成\n- 搭好骨架\n\n## 叫法：项目\n\n| 标准 | 我的叫法 |\n");
-  assert.deepEqual(sectionTable(out, "位置").head, ["是什么", "在哪"]);
+test("升级检查：往档案里写小节——没有的加在末尾；已有的只换里面那张表，表外面的字和别的小节原样", () => {
+  const text = "# 档案\n\n## 类型画像\n卖茶。\n\n## 位置\n\n我自己加的一句说明。\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | 旧的 |\n\n表后面的话。\n\n# 附录\n很重要的附录\n\n## 已完成\n- 搭好骨架\n";
+  const out = upsertSections(text, { 位置: "| 是什么 | 在哪 |\n|---|---|\n| 关于我 | 新的 |", "叫法：项目": "| 标准 | 我的叫法 |" });
+  assert.equal(out, "# 档案\n\n## 类型画像\n卖茶。\n\n## 位置\n\n我自己加的一句说明。\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | 新的 |\n\n表后面的话。\n\n# 附录\n很重要的附录\n\n## 已完成\n- 搭好骨架\n\n## 叫法：项目\n\n| 标准 | 我的叫法 |\n");
+  assert.deepEqual(sectionTable(out, "位置").rows, [["关于我", "新的"]]);
+  assert.equal(upsertSections("## 位置\n\n## 别的\n", { 位置: "| 是什么 | 在哪 |" }), "## 位置\n\n| 是什么 | 在哪 |\n\n## 别的\n", "空的小节直接填");
+});
+
+test("升级检查：老板自己本来就有一节叫“位置”（不是登记的那张表）——不盖掉，停下来说清楚", () => {
+  assert.throws(() => upsertSections("## 位置\n\n我家在杭州，常去西湖。\n", { 位置: "| 是什么 | 在哪 |" }), /不是登记的那张表.*这次不改/);
+  assert.throws(() => upsertSections("## 位置\n\n| 城市 | 地址 |\n|---|---|\n| 杭州 | 西湖 |\n", { 位置: "| 是什么 | 在哪 |" }), /表头是“城市 \| 地址”/);
+  const root = copy("新结构");
+  const profile = `${read(root, "知识库档案.md")}\n## 位置\n\n我家在杭州。\n`;
+  write(root, "知识库档案.md", profile);
+  const before = hashes(root);
+  assert.throws(() => apply(plan(root), { backupRoot: backupRoot() }), /这次不改/);
+  assert.deepEqual(hashes(root), before, "一个文件都没动");
+});
+
+test("升级检查：档案开头有 BOM、用 \\r\\n 换行的，写完照原样，登记读得回来", () => {
+  const out = upsertSections("\uFEFF## 位置\r\n\r\n| 是什么 | 在哪 |\r\n|---|---|\r\n| 关于我 | 旧的 |\r\n", { 位置: "| 是什么 | 在哪 |\n|---|---|\n| 关于我 | 新的 |" });
+  assert.ok(out.startsWith("\uFEFF## 位置\r\n"));
+  assert.doesNotMatch(out, /[^\r]\n/);
+  assert.equal(out.split("## 位置").length, 2, "没有多出一节");
+  assert.deepEqual(sectionTable(out, "位置").rows, [["关于我", "新的"]]);
+});
+
+test("升级检查：补状态的几种开头——没有开头、有开头、空开头、状态那一行是空的；认不出的不硬改", () => {
+  assert.equal(insertStatus("# 正文\n", "状态", "进行中"), "---\n状态: 进行中\n---\n\n# 正文\n");
+  assert.equal(insertStatus("---\na: 1\n---\n正文\n---\n别的\n", "status", "active"), "---\na: 1\nstatus: active\n---\n正文\n---\n别的\n");
+  assert.equal(insertStatus("---\n---\n正文\n\n---\n分隔线后面\n", "状态", "搁着"), "---\n状态: 搁着\n---\n正文\n\n---\n分隔线后面\n", "空开头：写在两行 --- 之间，不跑到正文里");
+  assert.equal(insertStatus("---\n状态:\na: 1\n---\n", "状态", "搁着"), "---\n状态: 搁着\na: 1\n---\n", "已经有一行空的：填上，不重复加");
+  assert.equal(insertStatus("\uFEFF---\r\na: 1\r\n---\r\n正文\r\n", "状态", "搁着"), "\uFEFF---\r\na: 1\r\n状态: 搁着\r\n---\r\n正文\r\n");
+  assert.throws(() => insertStatus("---\n状态:\n  - 进行中\n---\n", "状态", "搁着"), /不重复加/);
+  assert.throws(() => insertStatus("---\na: 1\n正文没有结束的那一行\n", "状态", "搁着"), /不敢动/);
+});
+
+test("升级检查：不是 UTF-8 的文件（GBK）补不了状态——报出来，不把它写坏", () => {
+  const root = copy("自定义");
+  const rel = "30-项目实验室/课程项目/2026-11-02-老文件/项目总览.md";
+  mkdirSync(dirname(join(root, rel)), { recursive: true });
+  const gbk = Buffer.from([0x23, 0x20, 0xc4, 0xe3, 0xba, 0xc3, 0x0a]); // “# 你好”的 GBK 字节
+  writeFileSync(join(root, rel), gbk);
+  const draft = scan(root);
+  finalize(draft);
+  cls(draft, "项目").fills = [{ rel, value: "active" }];
+  assert.throws(() => apply(finalize(draft), { accept: new Set(["补状态-项目"]), backupRoot: backupRoot() }), /补不了状态.*UTF-8/);
+  assert.ok(readFileSync(join(root, rel)).equals(gbk));
+});
+
+test("升级检查：带回来的草案里路径指到知识库外面、名字乱写的，一律不做", () => {
+  const root = copy("自定义");
+  const outside = join(dirname(root), "外面");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "项目总览.md"), "# 外面的文件\n");
+  const base = () => scan(root);
+  const tries = [
+    (d) => { pos(d, "收件箱").path = "../外面"; },
+    (d) => { pos(d, "收件箱").path = outside; },
+    (d) => { pos(d, "报告").path = ".obsidian/x"; },
+    (d) => { cls(d, "项目").folder = "../外面"; },
+    (d) => { cls(d, "项目").folder = ""; },
+    (d) => { cls(d, "项目").patterns = ["../*.md"]; },
+    (d) => { cls(d, "项目").statusField = "status\n删除: 是"; },
+    (d) => { cls(d, "项目").statusMap = { "a\nb": "进行中" }; },
+    (d) => { cls(d, "项目").names.sections.现在 = "当前|状态"; },
+    (d) => { d.positions = d.positions.filter((p) => p.key !== "收件箱"); },
+    (d) => { d.classes.push({ ...cls(d, "项目") }); },
+  ];
+  for (const [i, change] of tries.entries()) { const d = base(); change(d); assert.throws(() => finalize(d), /这次不做/, `第 ${i + 1} 种`); }
+  // 草案自称登记写在别处、自称是旧结构：不信，按磁盘上的来
+  const d = base();
+  d.profile = "../外面/档案.md";
+  d.kind = "旧结构";
+  const p = finalize(d);
+  assert.equal(p.profileTarget, "知识库档案.md");
+  assert.equal(p.kind, "自己的结构");
+  // 没在清单里的文件，草案里硬塞进 fills 也不会被改
+  const d2 = base();
+  cls(d2, "项目").fills = [{ rel: "../外面/项目总览.md", value: "active" }, { rel: "10-自我说明书/USER.md", value: "active" }];
+  apply(finalize(d2), { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.equal(readFileSync(join(outside, "项目总览.md"), "utf8"), "# 外面的文件\n");
+  assert.equal(read(root, "10-自我说明书/USER.md"), read(FIX("自定义"), "10-自我说明书/USER.md"));
+});
+
+test("升级检查：AGENTS.md 是指到知识库外面的链接——不顺着它改外面的文件", { skip: process.platform === "win32" }, () => {
+  const root = copy("自定义");
+  const outside = join(dirname(root), "外面的规则.md");
+  writeFileSync(outside, "# 全局规则\n");
+  rmSync(join(root, "AGENTS.md"));
+  symlinkSync(outside, join(root, "AGENTS.md"));
+  assert.throws(() => apply(plan(root), { backupRoot: backupRoot() }), /不在知识库里面|链接/);
+  assert.equal(readFileSync(outside, "utf8"), "# 全局规则\n");
+  assert.ok(!existsSync(join(root, "知识库档案.md")), "查出问题就一样都不写");
+  // 链到外面的文件夹不当成知识库里的一类
+  mkdirSync(join(dirname(root), "外面的项目", "甲"), { recursive: true });
+  writeFileSync(join(dirname(root), "外面的项目", "甲", "项目总览.md"), "---\nstatus: active\n---\n");
+  symlinkSync(join(dirname(root), "外面的项目"), join(root, "60-老项目"));
+  assert.deepEqual(cls(plan(root), "项目").others, []);
+});
+
+test("升级检查：改之前先把原文件全备份好；--json 的草案里带着没写状态的每一份文件", () => {
+  const root = copy("自定义");
+  for (let i = 0; i < 10; i += 1) write(root, `30-项目实验室/杂项/2026-11-0${i}-没标${i}/项目总览.md`, "# 没标\n");
+  const draft = JSON.parse(cli(root, "--json").stdout);
+  assert.equal(draft.classes.find((c) => c.type === "项目").fills.length, 10);
+  const bak = backupRoot();
+  const agents = read(root, "AGENTS.md");
+  const r = apply(plan(root), { backupRoot: bak });
+  assert.equal(readFileSync(join(r.backupDir, "AGENTS.md"), "utf8"), agents);
+  assert.match(readFileSync(join(r.backupDir, "说明.txt"), "utf8"), /- AGENTS\.md/);
+  assert.equal(readdirSync(bak).length, 1);
 });
 
 test("升级检查：做完给老板一段话拿去搭工作台，写明知识库在哪、登记了哪几类", () => {

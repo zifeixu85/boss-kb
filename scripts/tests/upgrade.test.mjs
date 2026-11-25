@@ -1074,3 +1074,14 @@ test("猜阶段：否定的、带“成功”的不猜；关闭、终止算已�
   for (const [v, phase] of Object.entries(want)) assert.equal(c.statusMap[v] ?? null, phase, v);
   for (const v of ["constructor", "toString", "__proto__"]) assert.deepEqual(objectStatus({ 状态: v }, { type: "客户", statusField: "状态", statusMap: {} }), { raw: v, status: UNSORTED }, v);
 });
+
+test("升级检查：别人模板建的“六类资产库”——老板说明书认成关于我，正在做的事认成项目，客户需求库认成客户", () => {
+  const root = kb({ "1-老板说明书/我是谁.md": "# 我是谁\n", "2-产品库/茶礼盒.md": "# 茶礼盒\n", "3-客户需求库/张总.md": "# 张总\n", "3-客户需求库/李总.md": "# 李总\n", "7-正在做的事/官网改版.md": "# 官网改版\n", "8-杂/a.md": "随手记\n" });
+  rmSync(join(root, "AGENTS.md"));
+  const p = plan(root);
+  assert.equal(pos(p, "关于我").path, "1-老板说明书");
+  assert.deepEqual([cls(p, "项目").folder, cls(p, "项目").count], ["7-正在做的事", 1]);
+  assert.deepEqual([cls(p, "客户").folder, cls(p, "客户").count], ["3-客户需求库", 2]);
+  assert.deepEqual([cls(p, "产品").folder, cls(p, "产品").count], ["2-产品库", 1]);
+  assert.match(report(p), /最外层还没有 AGENTS\.md（给 AI 看的地图）：新建一份/);
+});

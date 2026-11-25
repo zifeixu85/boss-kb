@@ -34,7 +34,7 @@ const base = (rel) => rel.split("/").pop();
 
 /** 文件夹名像哪一样东西 */
 const POS_HINT = {
-  关于我: /关于我|自我说明|自我介绍|个人档案|about[-_ ]?me|^me$/i,
+  关于我: /关于我|自我说明|自我介绍|个人档案|说明书|我是谁|about[-_ ]?me|^me$/i,
   收件箱: /收件箱|inbox|待整理|待处理|临时|草稿/i,
   原件: /原始材料|原件|原始|附件|^raw$|attachments?/i,
   报告: /日志与报告|报告|周报|复盘|reports?|journal/i,
@@ -42,7 +42,7 @@ const POS_HINT = {
 const ASSISTANT_HINT = /^(助理|assistants?|agents|角色)$/i;
 const USER_PAGE = [/^user\.md$/i, /^基本情况\.md$/, /我是谁|关于我|自我说明|自我介绍/];
 const CLASS_HINT = {
-  项目: /项目|projects?/i,
+  项目: /项目|正在做|在做的事|进行中的事|projects?/i,
   客户: /客户|商机|线索|clients?|customers?|crm/i,
   产品: /产品|products?/i,
   案例: /案例|cases?/i,
@@ -50,7 +50,7 @@ const CLASS_HINT = {
 };
 /** 位置没有时，说清它是做什么用的。助理、你是谁这一页不在这里：那两样归助理和工作台那边管，知识库这边不问、不建，已经有的才登记 */
 const POS_PAGE = {
-  关于我: "AI 了解你是谁、怎么跟你说话要读的地方",
+  关于我: "让 AI 了解你是谁、怎么跟你说话的地方",
   报告: "工作台的报告页（日报、周报）",
   收件箱: "工作台驾驶舱里“要你确认的资料”，也是拿不准放哪的东西先放的地方",
   原件: "核对原话和数字时用的原件",

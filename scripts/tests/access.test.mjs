@@ -940,3 +940,38 @@ test("我的知识库：老板自己的同名 Skill 只是在正文里提到那�
   assert.equal(mineKind(mineDir(s)), "prompt", "AI 抄的时候带了反引号也认");
   s.cleanup();
 });
+
+// 2026-11-26 实测：装到老板原来的一套资料上（没有 AGENTS.md），AI 在安装这一步临场提议补写 AGENTS.md。补地图交给升级检查
+test("装到老板原来的一套资料上：找得到、自检算通过，交给升级检查；收尾不提议补写任何文件；库外先不写", () => {
+  const s = sandbox();
+  const own = join(s.base, "六类资产库");
+  for (const d of ["1-老板说明书", "3-客户需求库", "8-杂"]) mkdirSync(join(own, d), { recursive: true });
+  writeFileSync(join(own, "3-客户需求库", "张总.md"), "# 张总\n");
+  assert.equal(run("install.mjs", ["--kb", own], s).code, 2, "没说“就用这个文件夹”照旧不记");
+  const r = run("install.mjs", ["--kb", own, "--force"], s);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /不要替老板补写 AGENTS\.md/);
+  assert.match(r.out, /新开对话，说“检查一下我的知识库”/);
+  assert.doesNotMatch(r.out, /\$我的|新建一个空文件夹“客户方案”/);
+  assert.ok(!existsSync(join(own, "AGENTS.md")), "安装不往老板的文件夹里写东西");
+  const f = run("find_kb.mjs", ["--cwd", s.home], s, { dir: join(s.home, ".agents", "skills", "boss-kb", "scripts") });
+  assert.equal(f.code, 0, f.out);
+  assert.match(f.out, /怎么找到的：Codex 全局规则/);
+  assert.match(f.out, /还没有地图（待升级检查）/);
+  assert.match(f.out, /不要临场替老板补写 AGENTS\.md/);
+  const c = run("find_kb.mjs", ["--cwd", s.home, "--check", join(own, "3-客户需求库", "张总.md")], s);
+  assert.equal(c.code, 4);
+  assert.match(c.out, /先不写.*检查一下我的知识库/);
+  s.cleanup();
+});
+
+test("装好以后的试法是一句大白话，不用教老板输入 $ 再选", () => {
+  const s = sandbox();
+  const r = run("install.mjs", ["--kb", s.kb], s);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /直接说：“查一下我的知识库：<某位客户>上次聊到哪了？”/);
+  assert.doesNotMatch(r.out, /\$我的/);
+  const doc = read(join(REAL_SKILL, "references", "安装与全局规则.md"));
+  for (const t of ["boss-kb.zip", "不要在安装这一步替老板补写 `AGENTS.md`", "还没有地图（待升级检查）"]) assert.ok(doc.includes(t), t);
+  s.cleanup();
+});

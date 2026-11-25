@@ -30,7 +30,7 @@ const NEW_CLASSES = [["项目", "02-项目"], ["客户", "10-客户"], ["产品"
 export function newPlan(root = "") {
   const position = (key, path, state = "对得上") => ({ key, path, state });
   return {
-    root, kind: "已有登记", profile: ROOT_PROFILE, profileTarget: ROOT_PROFILE,
+    root, kind: "已有登记", ours: true, profile: ROOT_PROFILE, profileTarget: ROOT_PROFILE,
     positions: [
       position("关于我", "01-关于我"), position("你是谁这一页", "01-关于我/USER.md", "没有"), position("助理", "01-关于我/助理", "没有"),
       position("报告", "90-日志与报告"), position("原件", "99-原始材料"), position("收件箱", "00-收件箱"), position(LOG_KEY, "90-日志与报告/往来记录"),

@@ -323,7 +323,7 @@ export function objectStatus(fm, cls) {
   if (raw === undefined || raw === "" || Array.isArray(raw)) return { raw: null, status: NO_STATUS };
   if (!hasPhases(cls.type)) return { raw, status: raw }; // 没有生命周期的类：照原样
   const own = (o) => (o && Object.hasOwn(o, raw) ? o[raw] : null);
-  const phase = own(cls.statusMap) || own(TYPE_LIBRARY[cls.type]);
+  const phase = own(cls.statusMap) || toPhase(cls.type, raw); // 直接写阶段名（“进行中”）的也认
   if (!PHASES.includes(phase)) return { raw, status: UNSORTED };
   return { raw, status: phase || UNSORTED };
 }

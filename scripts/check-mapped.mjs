@@ -27,10 +27,10 @@ export function checkMapped(root, agentsText, { forbid = [] } = {}) {
     const p = m.positions[key];
     if (p.from !== "登记" || key === LOG_KEY) continue;
     if (existsSync(join(root, p.path))) continue;
-    // “你是谁这一页”是以后由助理来写的一份文件：还没有只提醒
-    (key === "你是谁这一页" ? warnings : errors).push(`“位置”表里登记的${key}（${p.path}）现在没有：搬走了就改登记，说“检查一下我的知识库”`);
+    // 助理、“你是谁这一页”不归知识库这边管：登记了但现在没有，只提醒
+    (["你是谁这一页", "助理"].includes(key) ? warnings : errors).push(`“位置”表里登记的${key}（${p.path}）现在没有：搬走了就改登记，说“检查一下我的知识库”`);
   }
-  for (const key of ["关于我", "助理", "报告", "收件箱"]) if (m.positions[key].from !== "登记" && !existsSync(join(root, m.positions[key].path))) warnings.push(`还没有${key}（默认在 ${m.positions[key].path}）：工作台对应的那一页先用不了，要用就说“检查一下我的知识库”`);
+  for (const key of ["关于我", "报告", "收件箱"]) if (m.positions[key].from !== "登记" && !existsSync(join(root, m.positions[key].path))) warnings.push(`还没有${key}（默认在 ${m.positions[key].path}）：工作台对应的那一页先用不了，要用就说“检查一下我的知识库”`);
   if (!m.classes.length) warnings.push("“我关注的”表里还没有登记任何一类（项目、客户这些）：工作台的“我关注的”没有东西可看");
   const types = {};
   let notes = 0;

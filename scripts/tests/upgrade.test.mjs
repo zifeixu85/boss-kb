@@ -177,7 +177,7 @@ test("升级检查：旧结构不用问就出对照——位置、项目和客�
   assert.deepEqual(cls(p, "项目").by, { 进行中: 1, 搁着: 1, 已结束: 1 });
   assert.equal(cls(p, "项目").names.sections.现在, "当前状态");
   assert.deepEqual(c.unmapped, []);
-  assert.deepEqual(p.items.map((i) => i.id), ["建-助理"], "只有助理是真没有，别的不用问");
+  assert.deepEqual(p.items, [], "没有要补要建的，不用问");
   const text = report(p);
   assert.doesNotMatch(text, /状态里这几个值我对不上/);
 });
@@ -193,7 +193,7 @@ test("升级检查：旧结构里老板自己起的阶段名，常见的提一�
 
 test("升级检查：新结构本来就对得上，没有要补要建的，只把登记补全", () => {
   const p = plan(FIX("新结构"));
-  assert.equal(p.kind, "个人助理版");
+  assert.equal(p.kind, "已有登记");
   assert.deepEqual(p.items, []);
   assert.ok(p.positions.every((x) => ["对得上", "用到时再建"].includes(x.state)));
   const secs = profileSections(p);
@@ -236,15 +236,14 @@ test("升级检查：自定义结构——客户是“客户-<名>.md”，状�
   assert.equal(pos(p, "关于我").state, "叫法不一样");
   assert.equal(pos(p, "收件箱").path, "00-临时方案草稿");
   assert.equal(pos(p, "原件").path, "99-附件库");
-  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-助理", "没有"], ["建-报告", "没有"], ["补总目录", "缺一块"]]);
+  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-报告", "没有"], ["补总目录", "缺一块"]]);
 });
 
 test("升级检查：清单分三种，每种怎么处理都写明；没有的那几样说清对应工作台哪一页", () => {
   const text = report(plan(FIX("自定义")), { full: true });
-  for (const h of ["二、有，叫法不一样（只登记，不改你的文件）", "三、有，但缺一块（提议补上，你同意哪项做哪项）", "四、完全没有（要不要现在建）", "你确认以后我才动手"]) assert.ok(text.includes(h), h);
-  assert.match(text, /\[建-助理\].*助理页/);
+  for (const h of ["有，叫法不一样（只登记，不改你的文件）", "有，但缺一块（提议补上，你同意哪项做哪项）", "完全没有（要不要现在建）", "你确认以后我才动手"]) assert.ok(text.includes(h), h);
   assert.match(text, /\[建-报告\].*报告页/);
-  assert.match(text, /\[地图\].*原有内容一字不动/);
+  assert.match(text, /在它末尾加一段（全文在最后），原有内容一字不动/);
   assert.ok(text.includes("要加进 AGENTS.md 的全文：") && text.includes(MAP_START) && text.includes(MAP_END), "改之前给全文看");
 });
 
@@ -321,16 +320,45 @@ test("升级检查：自定义结构写入——新建档案、AGENTS.md 末尾�
   assert.deepEqual(listObjects(root, c).map((o) => `${o.name}:${o.status}`), ["茶礼小程序:进行中", "门店巡检表:搁着", "写作营第三期:已结束", "线下大课:未归类"]);
 });
 
-test("升级检查：同意哪项做哪项——只同意建助理，就不建报告、不补总目录；点了清单里没有的项会拒绝", () => {
+test("升级检查：同意哪项做哪项——只同意建报告，就不补总目录；点了清单里没有的项会拒绝", () => {
   const root = copy("自定义");
-  apply(plan(root), { accept: new Set(["建-助理"]), backupRoot: backupRoot() });
-  assert.ok(existsSync(join(root, "10-自我说明书/助理")));
-  assert.ok(!existsSync(join(root, "90-日志与报告")));
+  apply(plan(root), { accept: new Set(["建-报告"]), backupRoot: backupRoot() });
+  assert.ok(existsSync(join(root, "90-日志与报告")));
   assert.ok(!existsSync(join(root, "index.md")));
   const m = readMapping(root);
-  assert.equal(m.positions.助理.path, "10-自我说明书/助理");
-  assert.equal(m.positions.报告.from, "默认", "没建的不登记");
+  assert.equal(m.positions.报告.from, "登记");
   assert.throws(() => apply(plan(root), { accept: new Set(["删掉旧文件"]), backupRoot: backupRoot() }), /不在清单里/);
+  const other = copy("自定义");
+  apply(plan(other), { backupRoot: backupRoot() });
+  assert.equal(readMapping(other).positions.报告.from, "默认", "没建的不登记");
+});
+
+test("升级检查：助理和“你是谁这一页”不归知识库管——没有就不问、不建、不提；已经有的才登记", () => {
+  const root = copy("自定义");
+  const p = plan(root);
+  assert.ok(!p.items.some((i) => i.id.includes("助理") || i.id.includes("你是谁")));
+  assert.doesNotMatch(report(p, { full: true }), /助理|我的助理/);
+  apply(p, { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.ok(!existsSync(join(root, "10-自我说明书/助理")), "全都同意也不建助理文件夹");
+  assert.equal(readMapping(root).positions.助理.from, "默认");
+  assert.doesNotMatch(read(root, "AGENTS.md"), /助理/);
+  assert.throws(() => apply(plan(root), { accept: new Set(["建-助理"]), backupRoot: backupRoot() }), /不在清单里/);
+  assert.doesNotMatch(checkKnowledgeBase(root).warnings.join("\n"), /助理/);
+  // 已经有助理文件夹的（新结构假数据）：照登记
+  const has = copy("新结构");
+  apply(plan(has), { backupRoot: backupRoot() });
+  assert.deepEqual(readMapping(has).positions.助理, { path: "01-关于我/助理", from: "登记" });
+});
+
+test("升级检查：给老板看的清单先说结论，再列要他定的事，明细放最后", () => {
+  const text = report(plan(FIX("自定义")), { full: true });
+  const at = (x) => { const i = text.indexOf(x); assert.ok(i >= 0, x); return i; };
+  assert.ok(text.startsWith("结论：不用搬、不用改名，把各样东西在哪登记一下就能接工作台。项目 4 个、客户 3 个我都认出来了"));
+  const order = [at("结论："), at("要你定的："), at("1. 项目的状态里这几个值我对不上：on_ice"), at("同意我把登记写下来吗"), at("你确认以后我才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（只登记，不改你的文件）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
+  assert.deepEqual(order, [...order].sort((x, y) => x - y));
+  assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
+  const done = report(plan(upgraded("新结构")));
+  assert.ok(done.startsWith("结论：都对得上，不用改什么。"));
 });
 
 test("升级检查：老板不同意改 AGENTS.md（--no-map）就不动它，登记照写", () => {
@@ -526,7 +554,9 @@ test("升级检查：改之前先把原文件全备份好；--json 的草案里�
 test("升级检查：做完给老板一段话拿去搭工作台，写明知识库在哪、登记了哪几类", () => {
   const root = copy("自定义");
   const r = cli(root, "--write");
-  assert.match(r.stdout, /接着搭工作台，把下面这段话发给 AI：/);
+  assert.match(r.stdout, /^结论：登记好了/, "先说结论");
+  assert.match(r.stdout, /下一步：要搭工作台的话，把下面这段话发给 AI/);
+  assert.ok(r.stdout.indexOf("下一步：") < r.stdout.indexOf("下面是明细"), "下一步在明细前面");
   const words = nextWords(plan(root));
   assert.ok(words.includes(root) && words.includes("知识库档案.md") && words.includes("项目（在 30-项目实验室，4 个）") && words.includes("客户（在 20-商业资产库/7-商机与项目推进库，3 个）"));
   assert.ok(r.stdout.includes(words));
@@ -591,13 +621,14 @@ test("认对照表：登记过以后认成“按登记读的知识库”，从�
 });
 
 test("认对照表：找库时按登记说出七个位置和每一类在哪、各多少个", () => {
-  const root = upgraded("自定义", { accept: new Set(["建-助理"]) });
+  const root = upgraded("自定义");
+  mkdirSync(join(root, "10-自我说明书/助理"));
   const r = find(root);
   assert.equal(r.found, true);
   assert.equal(r.mapping.profile, "知识库档案.md");
   assert.deepEqual(Object.keys(r.mapping.positions), POSITION_KEYS);
   assert.deepEqual(r.mapping.positions.关于我, { path: "10-自我说明书", exists: true, from: "登记" });
-  assert.equal(r.mapping.positions.助理.exists, true);
+  assert.equal(r.mapping.positions.助理.exists, false, "助理没登记：按默认位置看，不在");
   assert.equal(r.mapping.positions.报告.exists, false);
   assert.deepEqual(r.mapping.classes.map((c) => [c.type, c.folder, c.count, c.writable]), [["项目", "30-项目实验室", 4, false], ["客户", "20-商业资产库/7-商机与项目推进库", 3, false]]);
   assert.equal(r.inbox, join(root, "00-临时方案草稿"));

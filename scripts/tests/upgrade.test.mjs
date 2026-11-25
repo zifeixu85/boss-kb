@@ -875,7 +875,8 @@ test("新结构：空文件夹默认建新骨架——八层加地图、总目�
   assert.ok(existsSync(join(root, "03-生意/产品与服务")), "生意这一层不拆，产品留在里面");
   const agents = read(root, "AGENTS.md");
   assert.doesNotMatch(agents, /老板知识库 v2/);
-  assert.doesNotMatch(`${agents}${read(root, "知识库档案.md")}${read(root, "index.md")}`, /01-AI协作|助理|你是谁这一页/);
+  assert.doesNotMatch(`${agents}${read(root, "知识库档案.md")}${read(root, "index.md")}`, /01-AI协作|01-关于我\/助理|你是谁这一页/, "不建助理；写入规矩里提到“记进助理的记忆”是约定 11.4");
+  assert.ok(!existsSync(join(root, "01-关于我", "助理")));
   assert.ok(agents.includes(MAP_START) && agents.includes("林总") && agents.includes("山野茶铺"));
   assert.equal(detectKb(root).kind, "mapped");
 });
@@ -1184,7 +1185,8 @@ test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算�
   assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "客户")).map((o) => `${o.name}:${o.status}`).sort(), ["云栖联合办公:未开始", "半亩书店:进行中", "栖木咖啡:进行中", "澄心牙科:进行中", "青岚设计:进行中"]);
   const agents = read(root, "AGENTS.md");
   assert.match(agents, /除了升级检查时我同意在开头补的状态，AI 只读不改/);
-  assert.match(agents, /你写的稿子、报价这类草稿直接存成草稿/, "约定 11.3");
+  assert.match(agents, /你替我做的方案、报价、稿子，存进那个客户或项目旁边/, "约定 11.3、11.4");
+  assert.match(agents, /确认后记进“关于我”里的协作偏好，不放收件箱/, "没有助理的，偏好记进协作偏好");
   assert.doesNotMatch(agents, /原件/, "原件用到时再建，那段里不提（约定 11.1）");
   assert.match(agents, /报了价没回算未开始/, "状态写的是老板自己的说法");
   assert.doesNotMatch(agents, /沉默|筹备|搁着/, "不列我们的默认叫法");
@@ -1229,7 +1231,7 @@ test("约定 11.3：草稿直接存，记偏好、改记录仍要确认——地
   runInitNew(fresh, { date: "2026-11-26" });
   const rules = readFileSync(join(SCRIPTS, "mine-skill.mjs"), "utf8");
   for (const t of [read(fresh, "AGENTS.md"), rules]) {
-    assert.match(t, /稿子、报价这类草稿/);
+    assert.match(t, /稿子、报价这类草稿|方案、报价、稿子/);
     assert.match(t, /不用问/);
     assert.match(t, /说“确认”(再|才)写/);
   }
@@ -1245,4 +1247,47 @@ test("预览就是都同意时要写下的全文；补进去的叫法写进状�
   assert.equal(read(root, "AGENTS.md").trim(), block.trim(), "写进去的和预览一字不差");
   assert.match(read(root, "知识库档案.md"), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
   assert.match(r.stdout.split("\n")[1], /^改之前的原文件都备份了，在：.+（在你的用户文件夹里，不在知识库里/, "第二行就说备份在哪");
+});
+
+// ---------- 约定 11.4 ----------
+test("约定 11.4：“帮我记住……”确认后直接记进助理的记忆或协作偏好；草稿存进客户或项目旁边；收件箱只放两种", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(root, { date: "2026-11-26" });
+  write(root, "10-客户/青岚设计.md", OBJ("客户", "青岚设计", "合作中"));
+  write(root, "02-项目/春季团购/README.md", OBJ("项目", "春季团购", "进行中"));
+  // 没有助理：偏好记进 01-关于我/协作偏好.md（没有就新建）
+  assert.match(can(root, "01-关于我/协作偏好.md").why, /可以新建：协作偏好/);
+  write(root, "01-关于我/协作偏好.md", "---\n类型: 协作偏好\n---\n");
+  assert.match(can(root, "01-关于我/协作偏好.md").why, /末尾加一行/);
+  assert.equal(can(root, "01-关于我/基本情况.md").ok, false, "“关于我”里别的文件照旧不在库外改");
+  // 有助理：登记了助理位置、助理有 MEMORY.md 的，记进去
+  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 关于我 | 01-关于我 |", "| 关于我 | 01-关于我 |\n| 助理 | 01-关于我/助理 |"));
+  write(root, "01-关于我/助理/总助-小茶/MEMORY.md", "# 记忆\n");
+  assert.match(can(root, "01-关于我/助理/总助-小茶/MEMORY.md").why, /- <今天的日期>｜<要记住的规矩>；<为什么>/);
+  assert.equal(can(root, "01-关于我/助理/总助-小茶/SOUL.md").ok, false);
+  assert.equal(can(root, "01-关于我/助理/分身-老林/MEMORY.md").ok, false, "还没有的助理不在这里建");
+  // 草稿：客户旁边的 草稿/，或一个对象一个文件夹的放它自己的文件夹里
+  assert.match(can(root, "10-客户/草稿/青岚设计-2026-11-26-报价.md").why, /可以新建：客户的草稿/);
+  assert.match(can(root, "02-项目/春季团购/春季团购-2026-11-26-方案.md").why, /可以新建：项目的草稿/);
+  assert.equal(can(root, "10-客户/青岚设计-报价.md").ok, false, "不直接放在客户那一层，免得被当成一个客户");
+  write(root, "10-客户/草稿/青岚设计-2026-11-26-报价.md", "---\n类型: 草稿\n关于: \"[[10-客户/青岚设计]]\"\n确认: 待确认\n---\n");
+  assert.equal(listObjects(root, readMapping(root).classes.find((c) => c.type === "客户")).length, 1, "草稿不算客户");
+  // 旧的九层骨架也一样
+  const old = mkdtempSync(join(tmpdir(), "boss-kb-old-"));
+  assert.equal(initCli(old, "--v2", "--date", "2026-11-26").status, 0);
+  assert.match(can(old, "01-AI协作/协作偏好.md").why, /协作偏好/);
+  assert.match(can(old, "04-客户/草稿/云杉物流-2026-11-26-方案.md").why, /草稿/);
+});
+
+test("约定 11.4：核心规矩、全局规则那段、我的知识库、库外读写都写着同一套——不进收件箱、收件箱只放两种、草稿直接存、不提内部名字", async () => {
+  const { buildBlock } = await import("../access-lib.mjs");
+  const { CORE_RULES, buildMineFiles } = await import("../mine-skill.mjs");
+  const block = buildBlock("/Users/lin/知识库");
+  for (const t of [block, CORE_RULES, buildMineFiles("/Users/lin/知识库")["SKILL.md"], readFileSync(join(SCRIPTS, "..", "references", "库外读写.md"), "utf8")]) {
+    assert.match(t, /不放收件箱/);
+    assert.match(t, /方案、报价、稿子/);
+  }
+  assert.match(block, /不提工具和流程的名字/);
+  assert.match(CORE_RULES, /不提工具和流程的名字（比如“boss-kb”“库外写入流程”）/);
+  assert.doesNotMatch(block, /要不要记到知识库/);
 });

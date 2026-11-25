@@ -175,6 +175,40 @@ function conflictCopies(abs) {
  * 在知识库外面要写某个位置之前检查一下。库外只做三种写：收件箱新建一份、
  * 已有客户或项目的“往来记录”末尾加一行、待确认的发现末尾加一张卡。
  */
+/**
+ * 约定 11.4：老板亲口说“帮我记住……”、亲口定了的事，确认后直接记进该去的地方（不进收件箱）；交出去的事做的草稿，存进对应的客户或项目旁边。
+ * ctx：{ rel, abs, exists, copies, about（关于我的文件夹）, prefs（协作偏好那份）, assistants（助理文件夹，可能没有）, classes: [{ type, folder, objectDirs }] }
+ * 是这几种之一返回 yes/no 的结果；都不是返回 null，交给后面的判断。
+ */
+function memoryOrDraft(ctx, yes, no) {
+  const { rel, abs, exists, copies } = ctx;
+  const r = norm(rel);
+  const dir = norm(dirname(rel));
+  if (ctx.assistants && inDir(r, ctx.assistants)) {
+    const parts = r.slice(norm(ctx.assistants).length + 1).split("/");
+    if (parts.length === 2 && /^(MEMORY|记忆)\.md$/i.test(parts[1])) {
+      if (!exists) return no(`这个助理（${parts[0]}）还没有记忆文件，不在这里新建：先告诉老板，助理由建助理的工具来建。`);
+      return yes("可以追加：老板确认过的一条，在这份记忆的末尾加一行“- <今天的日期>｜<要记住的规矩>；<为什么>”，不改别的行。", copies);
+    }
+    return no("助理文件夹里，库外只往某个助理的 MEMORY.md 末尾加一行；它的人设、规矩由建助理的工具改。");
+  }
+  if (ctx.prefs && r === norm(ctx.prefs)) {
+    return exists
+      ? yes("可以追加：老板确认过的偏好，在这份协作偏好的末尾加一行“- <今天的日期>｜<偏好>；<为什么>”，不改别的行。", copies)
+      : yes("可以新建：协作偏好（开头写 类型: 协作偏好、更新、确认: 已确认、隐私: 私密、来源），正文一行一条“- <日期>｜<偏好>；<为什么>”。", copies);
+  }
+  for (const c of ctx.classes) {
+    const drafts = `${norm(c.folder)}/草稿`;
+    const besideObject = (c.objectDirs || []).some((d) => norm(d) === dir);
+    if (dir !== drafts && !besideObject) continue;
+    if (exists && besideObject) return null; // 已有的文件（多半就是这个对象本身）交给后面的判断
+    if (!/\.md$/i.test(abs)) return no("草稿写成 .md 文件。");
+    if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
+    return yes(`可以新建：${c.type}的草稿。开头写 类型: 草稿、关于: "[[<那个${c.type}的文件，从最外层写起、不带 .md>]]"、日期、确认: 待确认、隐私、来源；文件名写“<${c.type}名>-<日期>-<方案 / 报价 / 稿子>.md”。`, copies);
+  }
+  return null;
+}
+
 export function checkWrite(r, raw) {
   const no = (why) => ({ ok: false, why });
   const yes = (why, extra = []) => ({ ok: true, why, warnings: extra });
@@ -204,6 +238,13 @@ export function checkWrite(r, raw) {
     return yes("可以新建：收件箱里的一份新文件。文件开头写类型、日期、来源，标“待确认”。", extra);
   }
   if (r.sample) return no("这是示例库：库外只往 00-收件箱 新建一份（写成交接记录），不改示例库里的客户、项目和发现。以后换成自己的库时，记得把它带走。");
+  const objectDirs = (layer) => { try { return readdirSync(join(r.root, at(layer)), { withFileTypes: true }).filter((e) => e.isDirectory() && isFile(join(r.root, at(layer), e.name, "README.md"))).map((e) => `${at(layer)}/${e.name}`); } catch { return []; } };
+  const md = memoryOrDraft({
+    rel, abs, exists, copies, prefs: "01-AI协作/协作偏好.md",
+    assistants: r.mapping?.positions?.助理?.from === "登记" ? r.mapping.positions.助理.path : `${at("02-关于我")}/助理`,
+    classes: [{ type: "客户", folder: at("04-客户"), objectDirs: objectDirs("04-客户") }, { type: "项目", folder: at("06-项目"), objectDirs: objectDirs("06-项目") }],
+  }, yes, no);
+  if (md) return md;
   if (norm(rel) === norm(join(at("90-持续生长"), "待确认的发现.md"))) {
     if (!exists) return no("还没有这份文件，库外不新建：把发现写进收件箱的交接记录。");
     return yes("可以追加：在最后一张“## 发现”卡后面加一张新卡（文件末尾有“## 来源”这类小节的，加在它前面），状态写“待确认”，不改别的。", copies);
@@ -217,7 +258,7 @@ export function checkWrite(r, raw) {
     if (inPlace && !hasMeta(abs)) return no(`这是老板原有的文件，不追加：新往来写进同一文件夹的“${basename(abs).replace(/\.md$/i, "")}-往来记录.md”。`);
     return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”这类小节前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
   }
-  return no("库外只做三种写：收件箱新建一份、客户或项目的往来记录加一行、待确认的发现加一张卡。别的写成修改建议或交接记录，放进收件箱。");
+  return no("库外只做这几种写：收件箱新建一份、客户或项目的往来记录加一行、待确认的发现加一张卡、老板确认过的偏好记进助理的记忆或协作偏好、客户和项目旁边存草稿。别的写成修改建议，放进收件箱。");
 }
 
 /**
@@ -245,6 +286,15 @@ function checkWriteMapped(r, raw) {
   const exists = isFile(abs);
   const copies = conflictCopies(abs).map((n) => `旁边有“${n}”，可能是云盘的冲突副本：告诉老板，不自己合并。`);
   const pos = r.mapping.positions;
+  {
+    const logDir0 = pos[LOG_KEY].path;
+    const md = memoryOrDraft({
+      rel: norm(rel), abs, exists, copies, prefs: `${pos["关于我"].path}/协作偏好.md`,
+      assistants: pos["助理"].path,
+      classes: m.classes.map((c) => ({ type: c.type, folder: c.folder, objectDirs: listObjects(r.root, c, { logDir: logDir0 }).filter((o) => /^readme\.md$/i.test(basename(o.rel)) || (c.patterns || []).some((p) => !p.split("/").pop().includes("*") && p.split("/").pop() === basename(o.rel))).map((o) => norm(dirname(o.rel))) })),
+    }, yes, no);
+    if (md) return md;
+  }
   const inboxDir = pos["收件箱"].path;
   const logDir = pos[LOG_KEY].path;
   // 先看是不是登记的对象：被哪一类认到，只要有一类没登记可写，就是只读

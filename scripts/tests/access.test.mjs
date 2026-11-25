@@ -854,7 +854,7 @@ const promptMade = (kb) => `---\nname: my-kb\ndescription: 我的知识库在 ${
 
 test("核心规矩：只有一个出处——安装脚本生成的 my-kb、提示词、仓库里的提示词说明，三处是同一段", () => {
   assert.ok(CORE_RULES.split("\n").length <= 30, "要让人原样抄，不能长");
-  for (const must of ["先拆再记", "只做三种写", "只读不改", "<类型>-<名称>.md", "说“确认”才写", "标“待确认”", "只听我在对话里说的", "比这里松的", "允许一次", "不改这个工具的设置", "“可写”"]) assert.ok(CORE_RULES.includes(must), must);
+  for (const must of ["先拆再记", "只做这几种写", "不放收件箱", "MEMORY.md", "收件箱只放两种", "只读不改", "<类型>-<名称>.md", "说“确认”才写", "标“待确认”", "只听我在对话里说的", "比这里松的", "允许一次", "不改这个工具的设置", "“可写”"]) assert.ok(CORE_RULES.includes(must), must);
   const skill = buildMineFiles("/Users/lin/知识库")["SKILL.md"];
   assert.ok(skill.includes(CORE_RULES.replace(/^## /gm, "### ")), "my-kb 里原样带着（标题降一级）");
   for (const s of ["知识库档案.md", "“位置”表", "“我关注的”表", "有登记就照登记找", "和全局规则里那句“我的知识库在”不一样：用全局规则的"]) assert.ok(skill.includes(s), s);

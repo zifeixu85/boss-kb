@@ -77,7 +77,11 @@ export function checkKb(raw, force, from = "given") {
   const found = detectKb(kb);
   const notes = [];
   if (found.kind === "v2") notes.push("认出来了：新版老板知识库（根目录有 AGENTS.md）。");
-  else if (found.kind === "mapped") notes.push("认出来了：按登记读的知识库（根目录有 知识库档案.md，里面登记了各样东西在哪）。");
+  else if (found.kind === "mapped") {
+    const outer = findKbUp(dirname(kb));
+    if (outer && ["v2", "v1"].includes(detectKb(outer).kind)) throw new Refusal(`你给的是知识库里面的一个文件夹（${basename(kb)}）。知识库最外层的文件夹（根目录）是：${outer}\n请用它再来一次。`);
+    notes.push("认出来了：按登记读的知识库（根目录有 知识库档案.md，里面登记了各样东西在哪）。");
+  }
   else if (found.kind === "v1") notes.push(`认出来了：旧版知识库（根目录有 ${V1_FILE}）。能用；以后回知识库项目说“把旧版知识库升级”。`);
   else {
     const up = findKbUp(dirname(kb));

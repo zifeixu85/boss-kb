@@ -421,7 +421,7 @@ const mdTable = (headRow, rows) => [`| ${headRow.join(" | ")} |`, `|${headRow.ma
 /** 要写进档案的几个小节：{ 标题: 正文 }。位置只写确实有的（和要建的），没有的留给默认 */
 export function profileSections(plan, accept = new Set()) {
   const out = {};
-  const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || accept.has(`建-${p.key}`) || accept.has("all");
+  const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || (p.key !== "你是谁这一页" && (accept.has(`建-${p.key}`) || accept.has("all")));
   out["位置"] = mdTable(POSITION_HEAD, plan.positions.filter(willExist).map((p) => [p.key, p.path]));
   const classes = plan.classes.filter((c) => c.state !== "没有" || accept.has(`建-${c.type}`) || accept.has("all") || existsSync(join(plan.root, c.folder)));
   out["我关注的"] = mdTable(FOCUS_HEAD, classes.map((c) => (isDefaultClass(c)
@@ -487,7 +487,7 @@ const direct = (c, plan) => isDefaultClass(c) || plan.kind === "旧结构" || wr
 /** 要加进 AGENTS.md 的那一段（全文）：各样东西在哪、状态有哪几种、往来记录记在哪 */
 export function agentsBlock(plan, accept = new Set()) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p]));
-  const has = (p) => !["没有", "登记的找不到了"].includes(p.state) || accept.has(`建-${p.key}`) || accept.has("all");
+  const has = (p) => !["没有", "登记的找不到了"].includes(p.state) || (p.key !== "你是谁这一页" && (accept.has(`建-${p.key}`) || accept.has("all")));
   const where = ["关于我", "你是谁这一页", "助理", "收件箱", "原件", "报告"].filter((k) => has(pos[k])).map((k) => `${k}在 \`${pos[k].path}\``);
   const lines = [
     MAP_START,

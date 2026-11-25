@@ -176,6 +176,7 @@ export function readMapping(root) {
   for (const key of POSITION_KEYS) positions[key] = { path: DEFAULT_POSITIONS[key], from: "默认" };
   if (old) for (const [key, layer, sub] of OLD_POSITIONS) positions[key] = { path: [layers[layer] || layer, sub].filter(Boolean).join("/"), from: "旧结构" };
   const pos = sectionTable(text, "位置");
+  let posRows = 0;
   if (pos) {
     if (POSITION_HEAD.some((h, i) => pos.head[i] !== h)) problems.push(`“位置”的表头要一字不改：${POSITION_HEAD.join(" | ")}（现在是：${pos.head.join(" | ") || "空的"}）`);
     else for (const [what, where] of pos.rows) {
@@ -184,6 +185,7 @@ export function readMapping(root) {
       if (!POSITION_KEYS.includes(what)) { problems.push(`“位置”表里的“${what}”不认识，只认这七个：${POSITION_KEYS.join("、")}`); continue; }
       if (isAbs(where) || !safeRel(p)) { problems.push(`“位置”表里“${what}”要写知识库里面的文件夹（现在是 ${where}）`); continue; }
       positions[what] = { path: p, from: "登记" };
+      posRows += 1;
     }
   }
   const classes = [];
@@ -212,7 +214,17 @@ export function readMapping(root) {
       classes.push({ type, folder: layers[layer] || layer, confirm: "待确认", ...OLD_CLASS[type], names: structuredClone(OLD_CLASS[type].names), statusMap: { ...OLD_CLASS[type].statusMap }, custom: false, derived: true });
     }
   }
-  return { profile, listed: Boolean(pos || focus), old, layers, positions, classes, problems };
+  // 算不算登记过：表头对、至少有一行用得上的。只是有个同名小节（老板自己写的“## 位置”）不算
+  const listed = posRows > 0 || (Boolean(focus) && classes.length > 0);
+  // 往来记录文件夹不能和某一类的文件夹、收件箱叠在一起：叠了就分不清哪份是老板的原件
+  const under = (a, b) => a.toLowerCase() === b.toLowerCase() || a.toLowerCase().startsWith(`${b.toLowerCase()}/`);
+  const log = positions[LOG_KEY].path;
+  const overlaps = [];
+  for (const c of classes) if (under(log, c.folder) || under(c.folder, log)) overlaps.push(`往来记录的文件夹（${log}）和${c.type}的文件夹（${c.folder}）叠在一起了：往来记录要单独放一个文件夹`);
+  if (under(log, positions.收件箱.path) || under(positions.收件箱.path, log)) overlaps.push(`往来记录的文件夹（${log}）和收件箱（${positions.收件箱.path}）叠在一起了`);
+  for (const c of classes) if (under(positions.收件箱.path, c.folder) || under(c.folder, positions.收件箱.path)) overlaps.push(`收件箱（${positions.收件箱.path}）和${c.type}的文件夹（${c.folder}）叠在一起了`);
+  if (listed) problems.push(...overlaps);
+  return { profile, listed, old, layers, positions, classes, problems, overlaps };
 }
 
 /** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */
@@ -314,14 +326,16 @@ export function listObjects(root, cls, { logDir = null } = {}) {
 /** 用户自己的“类型”值（英文的）当成哪一类 */
 const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };
 
-/** 相对路径 rel 属于哪一类登记的对象（按“文件怎么认”对得上才算）；不属于返回 null */
+/** 相对路径 rel 被哪几类登记认成对象（和 listObjects 同一套认法：README、索引、开头写着别的类型的都不算） */
+export function classesOf(root, mapping, rel) {
+  const r = cleanPath(rel).normalize("NFC");
+  const logDir = mapping.positions[LOG_KEY].path;
+  return mapping.classes.filter((cls) => (r.startsWith(`${cls.folder.normalize("NFC")}/`)) && listObjects(root, cls, { logDir }).some((o) => o.rel.normalize("NFC") === r));
+}
+
+/** 属于哪一类；不属于返回 null。同一份文件被两类认到时取文件夹更深的那一类 */
 export function classOf(root, mapping, rel) {
-  const r = cleanPath(rel);
-  for (const cls of mapping.classes) {
-    if (r !== cls.folder && !r.startsWith(`${cls.folder}/`)) continue;
-    if (matchFiles(root, cls.folder, cls.patterns).includes(r)) return cls;
-  }
-  return null;
+  return classesOf(root, mapping, rel).sort((a, b) => b.folder.length - a.folder.length)[0] || null;
 }
 
 /** 这一类允许不允许往原文件里写（约定 9.5）：标了“可写”，而且四个小节的叫法都对上了 */

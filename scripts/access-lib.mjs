@@ -179,9 +179,9 @@ export function detectKb(dir) {
     const m = readText(agents).match(KB_MARK);
     if (m) return { kind: "v2", entry: "AGENTS.md", version: Number(m[1]) };
   }
-  if (hasListedProfile(dir)) return { kind: "mapped", entry: isFile(agents) ? "AGENTS.md" : ROOT_PROFILE };
   const v1 = join(dir, V1_FILE);
   if (isFile(v1)) return { kind: "v1", entry: V1_FILE, marked: V1_MARK.test(readText(v1)) };
+  if (hasListedProfile(dir)) return { kind: "mapped", entry: isFile(agents) ? "AGENTS.md" : ROOT_PROFILE };
   if (isFile(agents)) return { kind: "agents", entry: "AGENTS.md" };
   return { kind: "none", entry: null };
 }
@@ -189,11 +189,13 @@ export function detectKb(dir) {
 /** 从某个文件夹往上找，第一个 v2 或 v1 格式的知识库根目录；找不到返回 null。 */
 export function findKbUp(start) {
   let dir = resolve(start);
+  let mapped = null; // 按登记读的文件夹：外面要是还套着老板知识库，以外面那个为准（它只是知识库里的一个子文件夹）
   for (;;) {
     const kind = detectKb(dir).kind;
-    if (kind === "v2" || kind === "v1" || kind === "mapped") return dir;
+    if (kind === "v2" || kind === "v1") return dir;
+    if (kind === "mapped" && !mapped) mapped = dir;
     const parent = dirname(dir);
-    if (parent === dir) return null;
+    if (parent === dir) return mapped;
     dir = parent;
   }
 }

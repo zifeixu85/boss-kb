@@ -182,8 +182,12 @@ ${CORE_RULES.replace(/^## /gm, "### ")}
 /** 这个文件夹里的“我的知识库”是哪来的：script 安装脚本生成的、prompt 照提示词现场生成的、null 别人自己放的（或没有） */
 export function mineKind(dir) {
   let text;
-  try { text = readFileSync(join(dir, "SKILL.md"), "utf8"); } catch { return null; }
-  return text.includes(MINE_MARK) ? "script" : text.includes(PROMPT_MARK) ? "prompt" : null;
+  try { text = readFileSync(join(dir, "SKILL.md"), "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"); } catch { return null; }
+  // 只认：开头写着 name: my-kb，而且开头那几行后面的第一行就是标记。正文里只是提到这行标记的（老板自己的同名 Skill）不算
+  const m = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  if (!m || !/^name:\s*["']?my-kb["']?\s*$/m.test(m[1])) return null;
+  const first = (m[2].split("\n").find((l) => l.trim()) || "").trim().replace(/^`+|`+$/g, "");
+  return first === MINE_MARK ? "script" : first === PROMPT_MARK ? "prompt" : null;
 }
 
 /** 这个文件夹是不是我们的“我的知识库”（安装脚本生成的，或照提示词现场生成的）：是才会更新、卸载时才会挪走 */

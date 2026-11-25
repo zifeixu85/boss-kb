@@ -119,7 +119,7 @@ export function checkKnowledgeBase(rootArg, { forbid = [], stage = null } = {}) 
   }
 
   // 老板自己的结构（或约定的新结构）：根目录有登记过的 知识库档案.md。按登记体检，原有文件不提示写法要改；--stage 是给本 Skill 建的结构用的，这里不出结论
-  if (isMappedKb(root, agentsText, MARK_START)) return checkMapped(root, agentsText);
+  if (isMappedKb(root, agentsText, MARK_START)) return checkMapped(root, agentsText, { forbid });
 
   const { layout, structure, profile, readonly, noread, excluded, originals, sample, obsidian } = resolveLayout(root);
   const manifestPath = join(root, MANIFEST);
@@ -226,7 +226,8 @@ if (isMainModule(import.meta.url)) {
       if (opts.brief) console.log(line);
       else console.log(JSON.stringify(result, null, 2));
       console.error(opts.brief ? result.summary.reminders.join("\n") : `${line}\n${result.summary.reminders.join("\n")}`);
-    } else console.log(JSON.stringify(result, null, 2));
+    } else if (opts.brief) console.log(`体检结论：这是按登记读的知识库，只按登记查：${result.errors.length ? `${result.errors.length} 处要改` : "没有要改的"}，${result.warnings.length} 条提醒。（--stage 的几档结论是给老板知识库自己建的结构用的。）`);
+    else console.log(JSON.stringify(result, null, 2));
     process.exit(code);
   });
 }

@@ -921,3 +921,22 @@ test("提示词版：只有照提示词做的那份、没装过 boss-kb，卸载
   assert.equal(read(join(s.home, ".codex", "AGENTS.md")).trim(), "我自己的规矩");
   s.cleanup();
 });
+
+test("我的知识库：老板自己的同名 Skill 只是在正文里提到那行标记——不认成我们的，装、卸都不碰", () => {
+  const s = sandbox();
+  for (const body of [
+    `---\nname: my-kb\ndescription: 我自己写的\n---\n\n# 我的\n\n参考了这一行：${PROMPT_MARK}\n`,
+    `---\nname: 别的名字\ndescription: x\n---\n\n${MINE_MARK}\n`,
+    `没有开头\n${PROMPT_MARK}\n`,
+  ]) {
+    mkdirSync(mineDir(s), { recursive: true });
+    writeFileSync(join(mineDir(s), "SKILL.md"), body);
+    assert.equal(mineKind(mineDir(s)), null);
+    assert.match(run("install.mjs", ["--kb", s.kb, "--dry-run"], s).out, /不是老板知识库安装脚本生成的/);
+    run("install.mjs", ["--uninstall"], s);
+    assert.equal(read(join(mineDir(s), "SKILL.md")), body);
+  }
+  writeFileSync(join(mineDir(s), "SKILL.md"), `---\nname: my-kb\ndescription: x\n---\n\n\`${PROMPT_MARK}\`\n\n# 我的知识库\n`);
+  assert.equal(mineKind(mineDir(s)), "prompt", "AI 抄的时候带了反引号也认");
+  s.cleanup();
+});

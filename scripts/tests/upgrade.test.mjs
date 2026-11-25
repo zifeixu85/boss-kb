@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
-  readMapping, listObjects, matchFiles, objectName, objectStatus, parseStatusMap, parsePatterns, sectionTable, classOf, writable, logFileFor,
+  readMapping, listObjects, matchFiles, objectName, objectStatus, parseStatusMap, parsePatterns, sectionTable, classOf, classesOf, writable, logFileFor,
   POSITION_KEYS, DEFAULT_POSITIONS, LOG_KEY, FOCUS_HEAD, TYPE_LIBRARY, DATED_HEADINGS, NO_STATUS, UNSORTED,
 } from "../mapping.mjs";
 import { scan, finalize, report, apply, profileSections, upsertAgents, upsertSections, insertStatus, nextWords, MAP_START, MAP_END, TRIGGER } from "../upgrade.mjs";
@@ -678,11 +678,102 @@ test("认对照表：体检——用默认写法的那几类才查文件开头�
   assert.ok(w.includes("开头缺 更新、隐私、来源：02-项目/缺东西.md"));
   assert.ok(w.some((x) => x.startsWith("状态“冲刺中”不是项目的状态")));
   assert.ok(w.some((x) => x.startsWith("确认只能是")));
-  assert.ok(w.includes("文件开头没有那几行登记信息：02-项目/没有开头.md"));
+  assert.ok(!w.some((x) => x.includes("没有开头.md") && !x.includes("没写状态")), "开头没写“类型”的是老板原有的文件，不提示写法要改");
   assert.ok(w.some((x) => x.includes("AGENTS.md 里还没有“我的资料在哪”那一段")));
 });
 
 test("认对照表：库外读写的说明里写了有登记时怎么找、怎么写", () => {
   const text = readFileSync(join(SCRIPTS, "..", "references", "库外读写.md"), "utf8");
   for (const s of ["知识库档案.md", "位置", "我关注的", "往来记录（写不进原文件时放这）", "可写"]) assert.ok(text.includes(s), s);
+});
+
+// ---------- 第二轮审查找到的 ----------
+const PROFILE = (rows, pos = "", extra = "") => `## 位置\n\n| 是什么 | 在哪 |\n|---|---|\n${pos}\n## 我关注的\n\n| 类型 | 文件夹 | 确认 | 文件怎么认 | 名称取自 | 状态字段 | 状态对照 |\n|---|---|---|---|---|---|---|\n${rows}\n${extra}`;
+const NAMES_OK = (type) => `\n## 叫法：${type}\n\n| 标准 | 我的叫法 |\n|---|---|\n| 现在 | 现在 |\n| 下一步 | 下一步 |\n| 往来记录 | 往来记录 |\n| 来源 | 来源 |\n| 可写 | 是 |\n`;
+function kb(files) {
+  const root = join(mkdtempSync(join(tmpdir(), "boss-kb-m-")), "库");
+  for (const [p, t] of Object.entries({ "AGENTS.md": "# 规矩\n", ...files })) write(root, p, t);
+  return root;
+}
+
+test("认对照表：档案里只有一个叫“位置”的小节、或表是空的，不算登记过——照原来的当普通文件夹", () => {
+  const a = kb({ "知识库档案.md": "## 位置\n\n我家的位置在北京。\n" });
+  assert.equal(readMapping(a).listed, false);
+  assert.equal(detectKb(a).kind, "agents");
+  assert.throws(() => installCheckKb(a, false), Refusal);
+  const b = kb({ "知识库档案.md": "## 我关注的\n\n| 类型 | 文件夹 | 确认 |\n|---|---|---|\n" });
+  assert.equal(detectKb(b).kind, "agents");
+});
+
+test("认对照表：老板知识库里面套着一个登记过的子文件夹——找库以外面那个为准，安装时提醒给的是子文件夹", () => {
+  const root = copy("旧结构");
+  write(root, "99-原始材料/老库/知识库档案.md", PROFILE("| 项目 | 项目 | 已确认 |  |  |  |  |"));
+  write(root, "99-原始材料/老库/项目/a.md", "# a\n");
+  assert.equal(detectKb(join(root, "99-原始材料/老库")).kind, "mapped");
+  assert.equal(findKbUp(join(root, "99-原始材料/老库/项目")), root);
+  assert.throws(() => installCheckKb(join(root, "99-原始材料/老库"), false), /知识库里面的一个文件夹/);
+});
+
+test("认对照表：旧版（知识库说明.md）加了登记，认库和体检说法一致，都当旧版", () => {
+  const root = kb({ "知识库说明.md": "格式: 老板知识库/1\n", "知识库档案.md": PROFILE("| 项目 | 项目 | 已确认 |  |  |  |  |"), "项目/a.md": "# a\n" });
+  assert.equal(detectKb(root).kind, "v1");
+  assert.match(checkKnowledgeBase(root).errors[0], /旧格式/);
+});
+
+test("认对照表：往来记录文件夹和某一类的文件夹、收件箱叠在一起——登记报问题，库外一律先不写", () => {
+  const root = kb({ "知识库档案.md": PROFILE("| 项目 | 项目 | 已确认 |  |  |  |  |", "| 收件箱 | 收 |\n| 往来记录（写不进原文件时放这） | 项目 |\n"), "项目/项目-官网改版.md": "# 老板的原件\n", "收/.keep": "" });
+  assert.ok(readMapping(root).problems.some((p) => p.includes("叠在一起")));
+  assert.ok(checkKnowledgeBase(root).errors.some((e) => e.includes("叠在一起")));
+  for (const f of ["项目/项目-官网改版.md", "项目/项目-新的.md", "收/a.md"]) assert.equal(can(root, f).ok, false, f);
+  const nested = kb({ "知识库档案.md": PROFILE("| 项目 | 项目 | 已确认 |  |  |  |  |", "| 往来记录（写不进原文件时放这） | 项目/往来 |\n") });
+  assert.ok(readMapping(nested).overlaps.length);
+});
+
+test("认对照表：一份文件被两类认到时，只要有一类只读就不能写；README、索引、子文件夹里的 AGENTS.md、别的类型的文件都不算可写的对象", () => {
+  const root = kb({
+    "知识库档案.md": PROFILE("| 项目 | 工作 | 已确认 | *.md；*/*.md |  |  |  |\n| 客户 | 工作/客户 | 已确认 |  |  |  |  |", "| 收件箱 | 收 |\n", NAMES_OK("项目")),
+    "工作/官网改版.md": "---\n类型: 项目\n状态: 进行中\n---\n\n## 往来记录\n",
+    "工作/客户/张三.md": "---\n状态: 在谈\n---\n",
+    "工作/README.md": "# 说明\n", "工作/index.md": "# 索引\n", "工作/sub/AGENTS.md": "# 规矩\n", "工作/sub/CLAUDE.md": "@AGENTS.md\n",
+    "工作/近期要事.md": "---\n类型: 待办\n---\n", "收/.keep": "",
+  });
+  assert.equal(can(root, "工作/官网改版.md").ok, true, "登记了可写的项目");
+  assert.deepEqual(classesOf(root, readMapping(root), "工作/客户/张三.md").map((c) => c.type).sort(), ["客户", "项目"]);
+  assert.equal(classOf(root, readMapping(root), "工作/客户/张三.md").type, "客户", "取文件夹更深的那一类");
+  const c = can(root, "工作/客户/张三.md");
+  assert.equal(c.ok, false);
+  assert.match(c.why, /老板原有的客户文件/);
+  for (const f of ["工作/README.md", "工作/index.md", "工作/sub/AGENTS.md", "工作/sub/CLAUDE.md", "工作/近期要事.md"]) assert.equal(can(root, f).ok, false, f);
+});
+
+test("认对照表：往来记录里的链接指到老板的原件——不顺着链接写；已有的往来记录要开头写着“类型: 往来记录”才追加", { skip: process.platform === "win32" }, () => {
+  const root = kb({ "知识库档案.md": PROFILE("| 客户 | 客户 | 已确认 |  |  |  |  |", "| 收件箱 | 收 |\n| 往来记录（写不进原文件时放这） | 往来 |\n"), "客户/张三.md": "---\n状态: 在谈\n---\n", "往来/客户-李四.md": "随手放的，不是往来记录\n", "收/.keep": "" });
+  symlinkSync(join(root, "客户/张三.md"), join(root, "往来/客户-张三.md"));
+  const linked = can(root, "往来/客户-张三.md");
+  assert.equal(linked.ok, false);
+  assert.match(linked.why, /链接/);
+  assert.equal(can(root, "往来/客户-李四.md").ok, false);
+  assert.equal(can(root, "往来/客户-王五.md").ok, true);
+  const root2 = kb({ "知识库档案.md": PROFILE("| 客户 | 客户 | 已确认 |  |  |  |  |", "| 往来记录（写不进原文件时放这） | 往来 |\n"), "客户/张三.md": "---\n状态: 在谈\n---\n" });
+  symlinkSync(join(root2, "客户"), join(root2, "往来"));
+  assert.equal(can(root2, "往来/张三.md").ok, false, "整个往来文件夹链到客户文件夹");
+});
+
+test("认对照表：体检——登记过的知识库照样查疑似密码和对外发布前不该出现的词；--brief 给一行结论", () => {
+  const root = copy("新结构");
+  assert.ok(checkKnowledgeBase(root, { forbid: ["春季训练营"] }).errors.some((e) => e.startsWith("出现了不该出现的词“春季训练营”")));
+  write(root, "05-方法与资料/账号.md", "后台密码：Abc12345xyz\n");
+  assert.ok(checkKnowledgeBase(root).errors.some((e) => e.startsWith("疑似密码或密钥：05-方法与资料/账号.md")));
+  const r = spawnSync(process.execPath, [join(SCRIPTS, "check.mjs"), FIX("新结构"), "--stage", "quick", "--brief"], { encoding: "utf8" });
+  assert.match(r.stdout, /^体检结论：这是按登记读的知识库/);
+  assert.equal(r.stdout.trim().split("\n").length, 1);
+});
+
+test("认对照表：老板原有的文件刚好放在默认位置（开头只有状态），做完升级检查体检不报写法要改、也不报错", () => {
+  const root = kb({ "10-客户/张三.md": "---\n状态: 在谈\n---\n", "02-项目/甲.md": "# 甲\n" });
+  apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.equal(readMapping(root).positions.你是谁这一页.from, "默认", "还没有的“你是谁”那一页不登记");
+  const c = checkKnowledgeBase(root);
+  assert.deepEqual(c.errors, []);
+  assert.doesNotMatch(c.warnings.join("\n"), /开头缺|没有那几行/);
 });

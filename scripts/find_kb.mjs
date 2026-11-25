@@ -15,7 +15,7 @@ import {
   ENV_VAR, FIXED_LAYERS, SKIP_DIRS, PROFILE_PATH, locations, normalizeInputPath, detectKb, findKbUp, pathFromRules,
   cloudHints, resolveLayout, isDir, isFile, readText, readRuleText, realish, realInside, isMainModule,
 } from "./access-lib.mjs";
-import { readMapping, listObjects, classOf, writable, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
+import { readMapping, listObjects, classesOf, writable, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
 
 const FORMAT_NAME = { mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 知识库档案.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
 const EDITOR_LINE = {
@@ -216,42 +216,50 @@ export function checkWrite(r, raw) {
 function checkWriteMapped(r, raw) {
   const no = (why) => ({ ok: false, why });
   const yes = (why, extra = []) => ({ ok: true, why, warnings: extra });
-  const abs = normalizeInputPath(raw, r.root);
-  const rel = relative(r.root, abs);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel) || !realInside(r.root, abs)) return no("这个位置不在知识库里面（或顺着链接指到了外面）。");
+  const given = normalizeInputPath(raw, r.root);
+  const givenRel = relative(r.root, given);
+  if (!givenRel || givenRel.startsWith("..") || isAbsolute(givenRel) || !realInside(r.root, given)) return no("这个位置不在知识库里面（或顺着链接指到了外面）。");
+  // 顺着链接走到底再判断：链到老板原件上的“往来记录”不能当成往来记录来写
+  const abs = realish(given);
+  const rel = relative(realish(r.root), abs);
+  if (norm(rel).toLowerCase() !== norm(givenRel).toLowerCase()) return no("这个位置是一个链接（或路径上有链接），库外不顺着链接写：告诉老板，写到真正的那份文件。");
   const parts = norm(rel).split("/");
+  const name = basename(abs);
   if (SKIP_DIRS.has(parts[0]) || parts.some((p) => p.startsWith("."))) return no("工作台/ 和点开头的文件夹不写。");
-  if (["AGENTS.md", "CLAUDE.md", ROOT_PROFILE, OLD_PROFILE].includes(norm(rel))) return no("这份是地图或登记，库外不改；要改就写一份修改建议放进收件箱，回知识库项目说“检查一下我的知识库”。");
+  if (["AGENTS.md", "CLAUDE.md", ROOT_PROFILE, OLD_PROFILE].includes(norm(rel)) || /^(agents|claude)\.md$/i.test(name)) return no("这份是地图或登记，库外不改；要改就写一份修改建议放进收件箱，回知识库项目说“检查一下我的知识库”。");
   if ((r.noRead || []).some((d) => inDir(rel, d))) return no("这是老板登记的“不读”文件夹，不打开、不写。");
   if ((r.readOnly || []).some((d) => inDir(rel, d))) return no("这是老板登记的只读文件夹，不写。");
+  const m = readMapping(r.root);
+  if (m.overlaps.length) return no(`登记有问题，先不写：${m.overlaps[0]}。回知识库项目说“检查一下我的知识库”改好登记。`);
   const exists = isFile(abs);
   const copies = conflictCopies(abs).map((n) => `旁边有“${n}”，可能是云盘的冲突副本：告诉老板，不自己合并。`);
   const pos = r.mapping.positions;
   const inboxDir = pos["收件箱"].path;
-  if (inDir(rel, inboxDir)) {
-    if (!r.inbox) return no("登记的收件箱文件夹现在没有：先问老板。");
-    if (norm(dirname(rel)) !== norm(inboxDir)) return no("新文件直接放在收件箱这一层，不建子文件夹。");
-    if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
-    if (!/\.md$/i.test(abs)) return no("收件箱里新建的写成 .md 文件。");
-    return yes("可以新建：收件箱里的一份新文件。文件开头写类型、日期、来源，标“待确认”。", copies);
-  }
   const logDir = pos[LOG_KEY].path;
-  const m = readMapping(r.root);
-  if (inDir(rel, logDir)) {
-    if (norm(dirname(rel)) !== norm(logDir) || !/\.md$/i.test(abs)) return no(`往来记录直接放在 ${logDir} 这一层，一个对象一份“<类型>-<名称>.md”。`);
-    if (!m.classes.some((c) => basename(abs).startsWith(`${c.type}-`))) return no(`文件名要以登记过的类型开头（${m.classes.map((c) => `${c.type}-`).join("、") || "还没有登记任何一类"}）：“<类型>-<名称>.md”。`);
-    return exists
-      ? yes("可以追加：在这份往来记录的最后一行后面加一行，不改前面的。", copies)
-      : yes("可以新建：这个对象的往来记录（原文件只读，往来单独记在这里）。开头写类型: 往来记录、名称、更新、确认: 待确认、隐私、来源，正文第一行链到原文件，下面一行一条。", copies);
-  }
-  const cls = classOf(r.root, m, norm(rel));
-  if (cls) {
-    const name = objectName(norm(rel), head(readHead(abs)), cls);
-    if (!writable(cls)) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, name)}”。`);
+  // 先看是不是登记的对象：被哪一类认到，只要有一类没登记可写，就是只读
+  const owners = classesOf(r.root, m, norm(rel));
+  if (owners.length) {
+    const cls = owners.sort((x, y) => y.folder.length - x.folder.length)[0];
+    const objName = objectName(norm(rel), head(readHead(abs)), cls);
+    if (!owners.every((c) => writable(c))) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, objName)}”。`);
     const where = cls.names.sections["往来记录"];
     return yes(where === DATED_HEADINGS
       ? "可以追加：老板登记了这一类可写。在最后一个带日期的小标题那一段后面，加一个带今天日期的小标题，下面写这次的往来；不改别的。"
       : `可以追加：老板登记了这一类可写。只在“${where}”这一节最后一行后面加一行；写之前重读一遍，不改别的行，不整份重写。`, copies);
+  }
+  if (inDir(rel, inboxDir)) {
+    if (!r.inbox) return no("登记的收件箱文件夹现在没有：先问老板。");
+    if (norm(dirname(rel)).toLowerCase() !== norm(inboxDir).toLowerCase()) return no("新文件直接放在收件箱这一层，不建子文件夹。");
+    if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
+    if (!/\.md$/i.test(abs)) return no("收件箱里新建的写成 .md 文件。");
+    return yes("可以新建：收件箱里的一份新文件。文件开头写类型、日期、来源，标“待确认”。", copies);
+  }
+  if (inDir(rel, logDir)) {
+    if (norm(dirname(rel)).toLowerCase() !== norm(logDir).toLowerCase() || !/\.md$/i.test(abs)) return no(`往来记录直接放在 ${logDir} 这一层，一个对象一份“<类型>-<名称>.md”。`);
+    if (!m.classes.some((c) => name.startsWith(`${c.type}-`))) return no(`文件名要以登记过的类型开头（${m.classes.map((c) => `${c.type}-`).join("、") || "还没有登记任何一类"}）：“<类型>-<名称>.md”。`);
+    if (!exists) return yes("可以新建：这个对象的往来记录（原文件只读，往来单独记在这里）。开头写类型: 往来记录、名称、更新、确认: 待确认、隐私、来源，正文第一行链到原文件，下面一行一条。", copies);
+    if (head(readHead(abs))?.["类型"] !== "往来记录") return no("这份文件开头没写“类型: 往来记录”，不像是往来记录，不往里加：告诉老板。");
+    return yes("可以追加：在这份往来记录的最后一行后面加一行，不改前面的。", copies);
   }
   return no(`库外只做这几种写：收件箱（${inboxDir}）新建一份、往来记录（${logDir}）里一个对象一份。别的写成修改建议或交接记录，放进收件箱。`);
 }

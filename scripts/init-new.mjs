@@ -4,11 +4,11 @@
 // 和旧骨架（init.mjs 的九层）的差别：不带“老板知识库 v2”标记，靠最外层的 知识库档案.md 认；不设 01-AI协作 这一层
 // （建库档案并进 知识库档案.md，协作偏好放 01-关于我）；各样东西在哪、项目和客户怎么认，建库时就登记好（对照表，见 mapping.mjs）；
 // 助理不在这里建。只补缺的，不覆盖已有文件。
-import { existsSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
-import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES } from "./mapping.mjs";
+import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton } from "./mapping.mjs";
 import { profileSections, agentsBlock } from "./upgrade.mjs";
-import { today } from "./access-lib.mjs";
+import { today, realInside, KB_MARK } from "./access-lib.mjs";
 
 export const NEW_FORMAT = "老板知识库/3";
 /** 新骨架的几层：文件夹、放什么、什么时候读。原来九层的名字各对到哪，见 references/新结构.md */
@@ -169,9 +169,29 @@ const interviewText = ({ date, name }) => `---
 `;
 
 /** 这个文件夹能不能建新骨架：已经是老板知识库（旧骨架或新骨架）的不重复建；里面有别的资料的，请走梳理或升级检查 */
+/** 以前九层骨架建的库：有 01-AI协作/ 文件夹，或 AGENTS.md 里有“老板知识库 v2”标记 */
+export function isOldSkeleton(root) {
+  if (existsSync(join(root, "01-AI协作"))) return true;
+  try { return KB_MARK.test(readFileSync(join(root, "AGENTS.md"), "utf8")); } catch { return false; }
+}
+
 function refuse(root) {
-  if (existsSync(join(root, "01-AI协作", "建库档案.md"))) return "这个文件夹已经是按旧骨架建的知识库：接着用就行；要接工作台，说“检查一下我的知识库”。";
+  if (isOldSkeleton(root)) return "这个文件夹已经是按以前的九层骨架建的知识库：接着用就行；要接工作台，说“检查一下我的知识库”。";
+  if (existsSync(join(root, ROOT_PROFILE)) && !isNewSkeleton(root)) return `这个文件夹里已经有一份“${ROOT_PROFILE}”，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
   return null;
+}
+
+const lexists = (p) => { try { lstatSync(p); return true; } catch { return false; } };
+/** 写之前查一遍：每个位置都在知识库里面（顺着链接也不出去）；该是文件夹的不是文件、不是链接。有一处不对就整体不做，不留建了一半的骨架 */
+function preflight(root, actions) {
+  for (const a of actions) {
+    const abs = join(root, a.path);
+    if (!realInside(root, abs)) throw new Error(`${a.path} 指到了知识库外面（可能是一个链接），这次什么都不建：告诉老板。`);
+    if (a.kind === "mkdir" && lexists(abs)) {
+      const st = lstatSync(abs);
+      if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`${a.path} 已经有一个同名的文件或链接，不是文件夹，这次什么都不建：问老板这是什么，挪开以后再来。`);
+    }
+  }
 }
 
 /** 列出要建的东西（只补缺的）。返回 { root, actions: [{ kind: "mkdir"|"write"|"skip", path, content? }], notes } */
@@ -184,18 +204,26 @@ export function planInitNew(rootArg, opts = {}) {
   const ctx = { date, name: opts.name || "", shop: opts.shop || "" };
   const actions = [];
   const notes = [];
-  const file = (path, content) => actions.push(existsSync(join(root, path)) ? { kind: "skip", path } : { kind: "write", path, content });
-  for (const d of [...NEW_LAYERS.map((l) => l.id), ...SUB_DIRS]) if (!existsSync(join(root, d))) actions.push({ kind: "mkdir", path: d });
+  const file = (path, content) => actions.push(lexists(join(root, path)) ? { kind: "skip", path } : { kind: "write", path, content });
+  for (const d of [...NEW_LAYERS.map((l) => l.id), ...SUB_DIRS]) {
+    const abs = join(root, d);
+    if (!lexists(abs)) actions.push({ kind: "mkdir", path: d });
+    else if (lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isDirectory()) actions.push({ kind: "mkdir", path: d }); // 交给 preflight 报出来
+  }
   for (const l of NEW_LAYERS) file(`${l.id}/README.md`, readmeText(l));
   file("AGENTS.md", agentsText(ctx));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));
   file(ROOT_PROFILE, profileText(ctx));
-  file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
+  // 采访记录已经有了（以前建过）就不再多建一份空的
+  let interviews = [];
+  try { interviews = readdirSync(join(root, "99-原始材料", "采访记录")).filter((n) => n.endsWith(".md")); } catch { /* 还没有 */ }
+  if (!interviews.length) file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
   if (actions.some((a) => a.kind === "skip" && a.path === "AGENTS.md")) notes.push("AGENTS.md 已经有了，没动它：里面还没写各样东西在哪的话，说“检查一下我的知识库”可以在末尾补一段。");
   let others = [];
   try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !["AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
   if (others.length) notes.push(`这个文件夹里原来就有东西（${others.slice(0, 6).join("、")}${others.length > 6 ? " 等" : ""}）：没动它们。它们要是你原有的资料，先说“帮我梳理一下我的资料”或“检查一下我的知识库”，按你的放法登记，不用搬进新文件夹。`);
+  preflight(root, actions);
   return { root, format: NEW_FORMAT, date, actions, notes };
 }
 

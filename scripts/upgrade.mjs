@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
-  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels,
+  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase,
   readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
@@ -64,11 +64,14 @@ const CLASS_NEW_FOLDER = { 项目: "02-项目", 客户: "10-客户" };
  * “搁着、暂停、等待”算已结束（以后可以恢复）；客户“沉默”算进行中（约定 10.2）。带“未、没、不”的否定说法（未完成、未成交）不猜，留给老板说
  */
 const PHASE_SYNONYM = [
-  [/完成|完结|结束|结项|归档|取消|作废|流失|放弃|无效|下架|下线|关停|停了|不再|失败|成功|暂停|搁|挂起|等待|已发布|^已发$|^(done|completed?|finished|archived?|closed|cancell?ed|lost|churn(ed)?|inactive|won|dropped|waiting|paused?|on[-_ ]?hold|published)$/i, "已结束"],
-  [/潜在|意向|线索|在谈|洽谈|报价|方案|需求|待签|初聊|接触|筹备|计划|待启动|草稿|想学|观察|^(todo|planned|backlog|idea|lead|prospect|draft|not[-_ ]?started|new)$/i, "未开始"],
-  [/进行|推进|在做|执行|合作|交付|成交|签约|已签|售后|复购|维护|在卖|营业|在学|沉默|^(active|doing|in[-_ ]?progress|ongoing|blocked|pending|customer|dormant)$/i, "进行中"],
+  [/完成|完结|结束|结项|归档|取消|作废|流失|放弃|无效|下架|下线|关停|关闭|终止|停止|废弃|停了|不再|失败|暂停|搁|挂起|等待|已发布|^已发$|^(done|completed?|finished|archived?|closed|cancell?ed|lost|churn(ed)?|inactive|dropped|waiting|paused?|on[-_ ]?hold|published|terminated|stopped)$/i, "已结束"],
+  [/潜在|意向|线索|在谈|洽谈|报价|方案|需求|待签|初聊|接触|跟进|筹备|计划|待启动|待开始|草稿|想学|观察|^(todo|planned|backlog|idea|lead|prospect|draft|not[-_ ]?started|new)$/i, "未开始"],
+  [/进行|推进|在做|执行|合作|交付|成交|签约|已签|售后|复购|维护|在卖|营业|在学|沉默|开发|测试|上线|启动|^(active|doing|in[-_ ]?progress|ongoing|blocked|pending|customer|dormant|won)$/i, "进行中"],
 ];
-const guessPhase = (value) => (/^(未|没|不|非)|还没/.test(value) && !/^(未开始|还没开始|不再合作)$/.test(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
+/** 带否定的（未完成、暂不合作、无意向、待完成）、带“成功”的（签约成功算进行中还是已结束说不准）不猜，留给老板说 */
+const UNSURE = /未|没|不|非|无|暂不|待.*完成|成功/;
+const SURE = new Set(["未开始", "还没开始", "不再合作", "暂停"]);
+const guessPhase = (value) => (UNSURE.test(value) && !SURE.has(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
 const STATUS_KEYS = ["状态", "status", "阶段", "opportunity_stage", "stage"];
 const FIELD_SYNONYM = {
   更新: /^(更新|last_reviewed|last_updated|updated(_at)?|modified|date[-_ ]?modified|修改日期|更新日期)$/i,
@@ -353,6 +356,7 @@ function checkDraft(root, plan) {
     for (const pat of c.patterns || []) if (!plain(pat) || abs(pat) || /[；;]/.test(pat) || !safeRel(cleanPath(pat).replace(/\*/g, "x"))) bad(`${c.type}的“文件怎么认”写法不对：${pat}`);
     for (const v of [c.nameFrom || "", c.statusField || "", c.confirm || ""]) if (!plain(v)) bad(`${c.type}有一格里带了换行或竖线`);
     if (c.statusField && /[:：\s]/.test(c.statusField)) bad(`${c.type}的状态看哪一行，写的不像一个名字：${c.statusField}`);
+    for (const [k, v] of Object.entries(c.statusMap || {})) if (!PHASES.includes(v) && toPhase(c.type, v)) c.statusMap[k] = toPhase(c.type, v); // 以前的登记写的是状态名
     for (const [k, v] of Object.entries(c.statusMap || {})) {
       if (!plain(k) || /[=；;]/.test(k) || !k.trim()) bad(`${c.type}的状态对照里有个值写法不对：${k}`);
       if (!PHASES.includes(v)) bad(`${c.type}的状态对照“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}）`);
@@ -500,7 +504,7 @@ const NEW_PROFILE = (d) => `# 知识库档案\n\n这份知识库的登记：各�
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
   if (!hasPhases(c.type)) return `状态看开头的“${field}”，照原样显示`;
-  const map = Object.keys(c.statusMap || {}).length ? c.statusMap : TYPE_LIBRARY[c.type];
+  const map = { ...TYPE_LIBRARY[c.type], ...(c.statusMap || {}) };
   const groups = PHASES.map((phase) => [phase, Object.entries(map).filter(([, v]) => v === phase).map(([k]) => k)]).filter(([, from]) => from.length);
   return `状态看开头的“${field}”：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
 };

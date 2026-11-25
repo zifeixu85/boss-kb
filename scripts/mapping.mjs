@@ -25,6 +25,22 @@ export const TYPE_LIBRARY = {
   伙伴: { 在合作: "进行中", 暂停: "已结束", 不再合作: "已结束" },
   主题: { 想学: "未开始", 在学: "进行中", 放着: "已结束" },
 };
+/**
+ * 状态对照右边的值换成阶段：本来就是阶段的照用；是这一类的默认叫法（以前的登记右边写的是“在谈”“搁着”“合作中”这些）的，
+ * 换成它归的那个阶段；都不是返回 null。
+ */
+export function toPhase(type, value) {
+  if (PHASES.includes(value)) return value;
+  const lib = TYPE_LIBRARY[type] || {};
+  return Object.hasOwn(lib, value) ? lib[value] : null;
+}
+
+/** 新骨架（init-new.mjs）建的库：最外层 知识库档案.md 开头写着“格式: 老板知识库/3”。只有这种库，AI 才往老板的对象文件里直接记往来 */
+export const NEW_FORMAT_MARK = "老板知识库/3";
+export function isNewSkeleton(root) {
+  try { return head(readHead(join(root, ROOT_PROFILE)))?.["格式"] === NEW_FORMAT_MARK; } catch { return false; }
+}
+
 /** 这一类有没有生命周期（要不要把状态归到阶段） */
 export const hasPhases = (type) => Object.keys(TYPE_LIBRARY[type] || {}).length > 0;
 /** 这一类的默认叫法 */
@@ -211,7 +227,11 @@ export function readMapping(root) {
       if (!TYPE_LIBRARY[type]) { problems.push(`“我关注的”里的“${type}”不在类型库里（只有：${TYPE_NAMES.join("、")}）；类型库没有的记进“候选类型”`); continue; }
       if (isAbs(rawFolder) || !safeRel(folder)) { problems.push(`“${type}”的文件夹要写知识库里面的（现在是 ${rawFolder || "空的"}）`); continue; }
       if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
-      const map = parseStatusMap(statusMap);
+      const map = {};
+      for (const [k, v] of Object.entries(parseStatusMap(statusMap))) {
+        const phase = toPhase(type, v);
+        if (phase) map[k] = phase; else map[k] = v;
+      }
       for (const [k, v] of Object.entries(map)) if (!PHASES.includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}），左边是你自己的叫法`);
       const names = parseNames(text, type);
       classes.push({
@@ -296,7 +316,9 @@ export function objectStatus(fm, cls) {
   const raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
   if (raw === undefined || raw === "" || Array.isArray(raw)) return { raw: null, status: NO_STATUS };
   if (!hasPhases(cls.type)) return { raw, status: raw }; // 没有生命周期的类：照原样
-  const phase = cls.statusMap?.[raw] || TYPE_LIBRARY[cls.type][raw] || null;
+  const own = (o) => (o && Object.hasOwn(o, raw) ? o[raw] : null);
+  const phase = own(cls.statusMap) || own(TYPE_LIBRARY[cls.type]);
+  if (!PHASES.includes(phase)) return { raw, status: UNSORTED };
   return { raw, status: phase || UNSORTED };
 }
 

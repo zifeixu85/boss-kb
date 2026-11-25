@@ -2,7 +2,7 @@
 // 只查登记本身对不对、对不对得上磁盘；按对照表读进来的原有文件不提示“写法要改”（约定 9.4）。只有用默认写法的那几类才查文件开头。只读。
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readMapping, listObjects, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED } from "./mapping.mjs";
+import { readMapping, listObjects, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";
 import { walk, hasSecret } from "./check-rules.mjs";
 import { resolveLayout, rel as relOf, read, inFolder, isSensitivePath } from "./lib.mjs";
 
@@ -72,7 +72,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
   if (!agentsText) warnings.push("最外层没有 AGENTS.md：别的对话里的 AI 不知道各样东西在哪。说“检查一下我的知识库”可以补上");
   else if (!/<!--\s*知识库对照 开始/.test(agentsText)) warnings.push("AGENTS.md 里还没有“我的资料在哪”那一段：说“检查一下我的知识库”可以补上");
   const result = { root, format: MAPPED_FORMAT, structure: "按登记", errors, warnings, stats: { files: tree.files.length, notes, growth_modules: [], types } };
-  if (stage) result.conclusion = conclude(root, m, types, tree.files.map((f) => relOf(root, f)), agentsText, errors);
+  if (stage === "quick" && isNewSkeleton(root)) result.conclusion = conclude(root, m, types, tree.files.map((f) => relOf(root, f)), agentsText, errors);
   return result;
 }
 
@@ -87,14 +87,14 @@ function conclude(root, m, types, files, agentsText, errors) {
   const inDir = (dir) => files.filter((f) => f.startsWith(`${dir}/`) && !/(^|\/)README(-知识库)?\.md$/i.test(f));
   const about = m.positions.关于我.path;
   const need = [];
-  if (!inDir(about).length) need.push("“关于我”里还没有东西（基本情况）");
+  if (!inDir(about).length && !(existsSync(join(root, about)) && statSync(join(root, about)).isFile())) need.push("“关于我”里还没有东西（基本情况）");
   if (!filled("类型画像")) need.push("档案里的“类型画像”还没写");
   if (!filled("老板最关心")) need.push("档案里的“老板最关心”还没写");
   if (!(types.项目 || types.客户)) need.push("还没有一个项目或客户");
   const more = [];
   if (!types.产品) more.push("至少 1 个产品");
   if (!inDir("05-方法与资料").length) more.push("至少 1 份方法或判断");
-  if (!inDir(`${m.positions.原件.path}/采访记录`).some((f) => read(join(root, f)).replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("采访记录里还没有原话");
+  if (!inDir(`${m.positions.原件.path}/采访记录`).some((f) => read(join(root, f)).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("采访记录里还没有原话");
   if (/(?<!\]\()<(?![a-zA-Z/!])[^<>\n]{1,30}>/.test((agentsText || "").replace(/`[^`\n]*`/g, ""))) more.push("AGENTS.md 里还有没填的尖括号");
   if (errors.length) return `还没建好：有 ${errors.length} 处要先改。`;
   if (need.length) return `还没到“工作台能跑”，差：${need.join("；")}。`;

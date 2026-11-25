@@ -15,7 +15,7 @@ import {
   ENV_VAR, FIXED_LAYERS, SKIP_DIRS, PROFILE_PATH, locations, normalizeInputPath, detectKb, findKbUp, pathFromRules,
   cloudHints, resolveLayout, isDir, isFile, readText, readRuleText, realish, realInside, isMainModule,
 } from "./access-lib.mjs";
-import { readMapping, listObjects, classesOf, writable, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
+import { readMapping, listObjects, classesOf, writable, isNewSkeleton, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
 
 const FORMAT_NAME = { mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 知识库档案.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
 const EDITOR_LINE = {
@@ -117,7 +117,7 @@ function describe(root, kind, from, cwd, warnings) {
     const inbox = inboxPos.exists ? join(root, inboxPos.path) : null;
     if (!inbox) warnings.push(`登记的收件箱（${inboxPos.path}）现在没有：要写东西先问老板。`);
     const lay = resolveLayout(root);
-    const ours = mapping.classes.length > 0 && mapping.classes.every((c) => !c.custom);
+    const ours = isNewSkeleton(root);
     const how = ours ? "按最外层 知识库档案.md 的登记找。客户、项目、产品一个一份文件，新往来记在各自文件的“往来记录”末尾。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
     return { ...base, format: ours ? "老板知识库（各样东西在哪登记在 知识库档案.md）" : base.format, how, structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
   }
@@ -245,7 +245,7 @@ function checkWriteMapped(r, raw) {
     const fm = head(readHead(abs));
     const objName = objectName(norm(rel), fm, cls);
     // 默认写法的那几类里，开头写着这一类“类型”的文件是照本 Skill 的格式建的：往来直接记在它的“往来记录”末尾
-    if (owners.every((c) => !c.custom) && fm?.["类型"] === cls.type) return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
+    if (isNewSkeleton(r.root) && owners.every((c) => !c.custom) && fm?.["类型"] === cls.type) return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
     if (!owners.every((c) => writable(c))) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, objName)}”。`);
     const where = cls.names.sections["往来记录"];
     return yes(where === DATED_HEADINGS

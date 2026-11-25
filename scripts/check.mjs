@@ -229,7 +229,8 @@ if (isMainModule(import.meta.url)) {
     } else if (result.conclusion) {
       if (!opts.brief) console.log(JSON.stringify(result, null, 2));
       (opts.brief ? console.log : console.error)(`体检结论：${result.conclusion}`);
-    } else console.log(JSON.stringify(result, null, 2));
+    } else if (opts.brief && result.format === "按登记读") console.log(`体检结论：这是按登记读的知识库，只按登记查：${result.errors.length ? `${result.errors.length} 处要改` : "没有要改的"}，${result.warnings.length} 条提醒。`);
+    else console.log(JSON.stringify(result, null, 2));
     process.exit(code);
   });
 }

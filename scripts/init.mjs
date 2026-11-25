@@ -15,7 +15,8 @@ import { isMainModule, runCli,
   read, isDir, parseFrontmatter, resolveLayout, cloudStatus, CLOUD_KEEP_NOTE, parentRulesWarning, usesObsidian,
 } from "./lib.mjs";
 import { standardSections } from "./upgrade.mjs";
-import { runInitNew } from "./init-new.mjs";
+import { runInitNew, isOldSkeleton } from "./init-new.mjs";
+import { isNewSkeleton } from "./mapping.mjs";
 import { collectOriginals, manifestFile, refreshManifest } from "./originals.mjs";
 
 export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
@@ -822,7 +823,12 @@ if (isMainModule(import.meta.url)) {
     // 2026-11-26 起：空文件夹新建知识库默认用新骨架（init-new.mjs）。旧骨架只在这几种情况用：带了 --v2；
     // 带了就地建图、Obsidian 写法这些只有旧骨架才有的参数；这个文件夹已经是旧骨架建的库（再跑是补缺）
     const oldOnly = ["v2", "map", "readonly", "exclude", "updateAgents", "obsidian", "plain"].some((k) => opts[k] !== undefined);
-    if (!oldOnly && !existsSync(join(resolve(positional[0]), "01-AI协作", "建库档案.md"))) {
+    const target = resolve(positional[0]);
+    if (oldOnly && isNewSkeleton(target)) {
+      console.error("这是新结构的知识库（最外层 知识库档案.md 写着“格式: 老板知识库/3”）。--v2、--map、--readonly、--exclude、--update-agents、--obsidian、--plain 是以前九层骨架的参数，这里用不上：不带它们再跑一次，只补缺的。");
+      process.exit(1);
+    }
+    if (!oldOnly && !isOldSkeleton(target)) {
       try { console.log(JSON.stringify(runInitNew(positional[0], opts), null, 2)); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
       return;
     }

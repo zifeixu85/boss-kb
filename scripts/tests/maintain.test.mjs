@@ -28,7 +28,7 @@ const SUMMARY_LINE = /维护体检：冗余 \d+ · 问题 \d+ · 过期 \d+ · �
 function newKb(extra = [], prepare = () => {}) {
   const root = tmp();
   prepare(root);
-  const r = spawnSync(process.execPath, [join(SCRIPTS, "init.mjs"), root, "--name", "王总", "--shop", "小店", "--date", "2026-10-20", ...extra], { encoding: "utf8" });
+  const r = spawnSync(process.execPath, [join(SCRIPTS, "init.mjs"), root, "--v2", "--name", "王总", "--shop", "小店", "--date", "2026-10-20", ...extra], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   return root;
 }

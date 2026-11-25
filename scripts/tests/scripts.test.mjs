@@ -747,7 +747,7 @@ test("N1 命令行：不认识的参数、多出来的路径、缺值都报错�
 
 test("N1 命令行：认 --stage=quick、--forbid=a,b、--name=王总；--stage 只能是 quick / connect", () => {
   const root = tmp();
-  const init = cli("init.mjs", root, "--name=王总", "--shop=示例小店", "--date=2026-10-20");
+  const init = cli("init.mjs", root, "--v2", "--name=王总", "--shop=示例小店", "--date=2026-10-20");
   assert.equal(init.status, 0, init.stderr);
   assert.equal(readText(root, "AGENTS.md").split("\n")[1], "# 王总的知识库（示例小店）");
   const quick = cli("check.mjs", root, "--stage=quick");
@@ -2048,7 +2048,7 @@ test("R5-5 上级目录有 CLAUDE.md、.git 这类：init（含 dry-run）和体
   const dry = runInit(root, { date: "2026-10-20", dryRun: true });
   assert.ok(dry.notes.some(isIt), dry.notes.join("\n"));
   assert.ok(!existsSync(root), "dry-run 不写");
-  const real = cli("init.mjs", root, "--date", "2026-10-20");
+  const real = cli("init.mjs", root, "--v2", "--date", "2026-10-20");
   assert.equal(real.status, 0, real.stderr);
   assert.ok(JSON.parse(real.stdout).notes.some(isIt), real.stdout);
   assert.ok(checkKnowledgeBase(root).warnings.some(isIt), checkKnowledgeBase(root).warnings.join("\n"));

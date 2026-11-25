@@ -5,19 +5,29 @@
 import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 
-/** 类型库（约定 2.1）：工作台和本 Skill 各带一份同样的；改了要升版本 */
-export const TYPE_LIBRARY_VERSION = "2026-11-24";
+/**
+ * 类型库：工作台和本 Skill 各带一份同样的；改了要升版本。
+ * 本体层只定三个大阶段（2026-11-26 A梦 定）：未开始、进行中、已结束。状态叫什么按用户自己的来，每个状态归到一个阶段，
+ * 想加状态就加（在“状态对照”里写“我的叫法=阶段”）。下面每类列的是默认叫法和它归哪个阶段，用户没写对照时按这个认。
+ * “搁着、暂停”归进行中（事情还开着）。案例没有生命周期（可对外、仅内部说的是能不能公开），不套阶段。
+ */
+export const TYPE_LIBRARY_VERSION = "2026-11-26";
+export const PHASES = ["未开始", "进行中", "已结束"];
 export const TYPE_LIBRARY = {
-  项目: ["进行中", "搁着", "已结束"],
-  客户: ["在谈", "合作中", "沉默"],
-  产品: ["在卖", "筹备", "下架"],
-  案例: ["可对外", "仅内部"],
-  作品: ["草稿", "已发", "下线"],
-  渠道: ["在做", "观察", "停了"],
-  门店: ["营业", "筹备", "关停"],
-  伙伴: ["在合作", "暂停"],
-  主题: ["在学", "放着"],
+  项目: { 还没开始: "未开始", 进行中: "进行中", 搁着: "进行中", 已结束: "已结束" },
+  客户: { 在谈: "未开始", 合作中: "进行中", 沉默: "已结束" },
+  产品: { 筹备: "未开始", 在卖: "进行中", 下架: "已结束" },
+  案例: {},
+  作品: { 草稿: "未开始", 已发: "进行中", 下线: "已结束" },
+  渠道: { 观察: "未开始", 在做: "进行中", 停了: "已结束" },
+  门店: { 筹备: "未开始", 营业: "进行中", 关停: "已结束" },
+  伙伴: { 在合作: "进行中", 暂停: "进行中", 不再合作: "已结束" },
+  主题: { 想学: "未开始", 在学: "进行中", 放着: "已结束" },
 };
+/** 这一类有没有生命周期（要不要把状态归到阶段） */
+export const hasPhases = (type) => Object.keys(TYPE_LIBRARY[type] || {}).length > 0;
+/** 这一类的默认叫法 */
+export const defaultLabels = (type) => Object.keys(TYPE_LIBRARY[type] || {});
 export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
 
 /** 档案按顺序找（约定 9.1）：根目录那份优先 */
@@ -201,7 +211,7 @@ export function readMapping(root) {
       if (isAbs(rawFolder) || !safeRel(folder)) { problems.push(`“${type}”的文件夹要写知识库里面的（现在是 ${rawFolder || "空的"}）`); continue; }
       if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
       const map = parseStatusMap(statusMap);
-      for (const [k, v] of Object.entries(map)) if (!TYPE_LIBRARY[type].includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：${type}没有“${v}”这种状态（只有：${TYPE_LIBRARY[type].join("、")}）`);
+      for (const [k, v] of Object.entries(map)) if (!PHASES.includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}），左边是你自己的叫法`);
       const names = parseNames(text, type);
       classes.push({
         type, folder, confirm: confirm || "待确认", patterns: parsePatterns(match), nameFrom: nameFrom || "", statusField: statusField || DEFAULT_STATUS_FIELD,
@@ -232,14 +242,14 @@ const names = (sections) => ({ sections, fields: {}, stripDate: false, writable:
 export const OLD_CLASS = {
   项目: {
     patterns: ["*.md", "*/README.md"], nameFrom: "", statusField: "状态",
-    statusMap: { 进行中: "进行中", 等待: "搁着", 暂停: "搁着", 完成: "已结束" },
+    statusMap: { 进行中: "进行中", 等待: "进行中", 暂停: "进行中", 完成: "已结束" },
     names: names({ 现在: "当前状态", 下一步: "下一步", 往来记录: "往来记录", 来源: "来源" }),
   },
   客户: {
     patterns: ["*.md", "*/*.md"], nameFrom: "", statusField: "阶段",
     statusMap: {
-      新线索: "在谈", 需求确认: "在谈", 方案中: "在谈", 报价中: "在谈", 待签约: "在谈",
-      交付中: "合作中", 售后: "合作中", 待复购: "合作中", 合作中: "合作中", 维护中: "合作中", 暂停: "沉默", 流失: "沉默",
+      新线索: "未开始", 需求确认: "未开始", 方案中: "未开始", 报价中: "未开始", 待签约: "未开始",
+      交付中: "进行中", 售后: "进行中", 待复购: "进行中", 合作中: "进行中", 维护中: "进行中", 暂停: "进行中", 流失: "已结束",
     },
     names: names({ 现在: "当前判断与下一步", 往来记录: "往来记录", 来源: "来源" }),
   },
@@ -280,13 +290,13 @@ export function objectName(rel, fm, cls) {
   return name;
 }
 
-/** 状态：用户自己的值按“状态对照”对到类型库；对不上的归“未归类”，没有这个字段的是“没标” */
+/** 状态：用户自己的值按“状态对照”（没写就按默认叫法）归到三个阶段之一；归不了的是“未归类”，没有这个字段的是“没标”。raw 是他自己的叫法，照原样显示 */
 export function objectStatus(fm, cls) {
   const raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
   if (raw === undefined || raw === "" || Array.isArray(raw)) return { raw: null, status: NO_STATUS };
-  const allowed = TYPE_LIBRARY[cls.type] || [];
-  const std = cls.statusMap?.[raw] || (allowed.includes(raw) ? raw : null);
-  return { raw, status: std || UNSORTED };
+  if (!hasPhases(cls.type)) return { raw, status: raw }; // 没有生命周期的类：照原样
+  const phase = cls.statusMap?.[raw] || TYPE_LIBRARY[cls.type][raw] || null;
+  return { raw, status: phase || UNSORTED };
 }
 
 /** 只读文件开头那一小块（不通读）：最多 limit 个字节 */

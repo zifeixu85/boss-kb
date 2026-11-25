@@ -15,6 +15,7 @@ import { isMainModule, runCli,
   read, isDir, parseFrontmatter, resolveLayout, cloudStatus, CLOUD_KEEP_NOTE, parentRulesWarning, usesObsidian,
 } from "./lib.mjs";
 import { standardSections } from "./upgrade.mjs";
+import { runInitNew } from "./init-new.mjs";
 import { collectOriginals, manifestFile, refreshManifest } from "./originals.mjs";
 
 export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
@@ -29,6 +30,7 @@ export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
   --update-agents          已有 AGENTS.md / CLAUDE.md 时，在末尾追加（先征得老板同意）；建库档案写着“入口: 暂缓”的，接上后删掉这一行
   --obsidian               老板用 Obsidian：按 Obsidian 的写法建，文件之间的链接用双链 [[路径]]，建库档案记一行“编辑器: Obsidian”
                            （根目录已经有 .obsidian/ 的不用带，自动按这个建；已经建好的库按建库档案来）
+  --v2                     按以前的九层骨架建（2026-11-26 起，空文件夹不带这些参数时默认建新结构，见 references/新结构.md）
   --plain                  老板不用 Obsidian：根目录有 .obsidian/ 也按普通写法建，链接写 [名字](路径.md)，建库档案不记“编辑器”
                            （和 --obsidian 只能选一个；已经按 Obsidian 写法建好的库带了会报错，什么都不写）
   --refresh-originals 日记 老板说“这些是我自己改的”之后，重新登记原件清单里这个文件夹下的文件（只能和 --date、--dry-run 一起用）
@@ -791,7 +793,7 @@ function parseMap(raw) {
 }
 
 const CLI_SPEC = {
-  flags: { "--dry-run": "dryRun", "--update-agents": "updateAgents", "--obsidian": "obsidian", "--plain": "plain" },
+  flags: { "--dry-run": "dryRun", "--update-agents": "updateAgents", "--obsidian": "obsidian", "--plain": "plain", "--v2": "v2" },
   values: { "--name": "name", "--shop": "shop", "--date": "date", "--map": "map", "--readonly": "readonly", "--exclude": "exclude", "--refresh-originals": "refreshOriginals" },
 };
 /** 和 --refresh-originals 一起用不了的 */
@@ -815,6 +817,13 @@ if (isMainModule(import.meta.url)) {
         console.error(String(e.message || e));
         process.exit(1);
       }
+      return;
+    }
+    // 2026-11-26 起：空文件夹新建知识库默认用新骨架（init-new.mjs）。旧骨架只在这几种情况用：带了 --v2；
+    // 带了就地建图、Obsidian 写法这些只有旧骨架才有的参数；这个文件夹已经是旧骨架建的库（再跑是补缺）
+    const oldOnly = ["v2", "map", "readonly", "exclude", "updateAgents", "obsidian", "plain"].some((k) => opts[k] !== undefined);
+    if (!oldOnly && !existsSync(join(resolve(positional[0]), "01-AI协作", "建库档案.md"))) {
+      try { console.log(JSON.stringify(runInitNew(positional[0], opts), null, 2)); } catch (e) { console.error(String(e.message || e)); process.exit(1); }
       return;
     }
     try {

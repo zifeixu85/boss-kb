@@ -18,7 +18,7 @@ export function isMappedKb(root, agentsText, markRe) {
   try { const m = readMapping(root); return Boolean(m.listed && !m.old); } catch { return false; }
 }
 
-export function checkMapped(root, agentsText, { forbid = [] } = {}) {
+export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}) {
   const errors = [];
   const warnings = [];
   const m = readMapping(root);
@@ -40,9 +40,10 @@ export function checkMapped(root, agentsText, { forbid = [] } = {}) {
     const objects = listObjects(root, c, { logDir });
     types[c.type] = objects.length;
     notes += objects.length;
-    if (!objects.length) warnings.push(`${c.type}（${c.folder}）里按登记的认法一个也没找到：文件放法变了就重新检查一次`);
+    // 老板自己的放法却一个也认不到，多半是放法变了；默认写法的空文件夹只是还没建，不提醒
+    if (!objects.length && c.custom) warnings.push(`${c.type}（${c.folder}）里按登记的认法一个也没找到：文件放法变了就重新检查一次`);
     const unsorted = [...new Set(objects.filter((o) => o.status === UNSORTED).map((o) => o.raw))];
-    if (unsorted.length) warnings.push(`${c.type}有 ${objects.filter((o) => o.status === UNSORTED).length} 个的状态对不上（${unsorted.join("、")}），工作台上归在“未归类”：在登记的状态对照里补上它算哪一种`);
+    if (unsorted.length) warnings.push(`${c.type}有 ${objects.filter((o) => o.status === UNSORTED).length} 个的状态对不上（${unsorted.join("、")}），工作台上归在“未归类”：在登记的状态对照里补上它算哪个阶段（未开始、进行中、已结束）`);
     const none = objects.filter((o) => o.status === NO_STATUS).length;
     if (none) warnings.push(`${c.type}有 ${none} 个没写状态，工作台上显示“没标”`);
     if (c.custom) continue; // 老板自己的写法：不查文件开头
@@ -52,7 +53,7 @@ export function checkMapped(root, agentsText, { forbid = [] } = {}) {
       if (!fm || fm["类型"] === undefined) continue;
       const missing = REQUIRED.filter((k) => fm[k] === undefined || fm[k] === "");
       if (missing.length) warnings.push(`开头缺 ${missing.join("、")}：${o.rel}`);
-      if (typeof fm["状态"] === "string" && fm["状态"] && !TYPE_LIBRARY[c.type].includes(fm["状态"]) && !c.statusMap[fm["状态"]]) warnings.push(`状态“${fm["状态"]}”不是${c.type}的状态（${TYPE_LIBRARY[c.type].join("、")}）：${o.rel}`);
+      if (typeof fm["状态"] === "string" && fm["状态"] && o.status === UNSORTED) warnings.push(`状态“${fm["状态"]}”还不知道算哪个阶段（默认叫法：${Object.keys(TYPE_LIBRARY[c.type]).join("、")}；自己的叫法在登记的状态对照里写“${fm["状态"]}=未开始 / 进行中 / 已结束”）：${o.rel}`);
       if (fm["确认"] && !CONFIRM.includes(fm["确认"])) warnings.push(`确认只能是 ${CONFIRM.join("、")}：${o.rel}`);
       if (fm["隐私"] && !PRIVACY.includes(fm["隐私"])) warnings.push(`隐私只能是 ${PRIVACY.join("、")}：${o.rel}`);
     }
@@ -70,5 +71,33 @@ export function checkMapped(root, agentsText, { forbid = [] } = {}) {
   }
   if (!agentsText) warnings.push("最外层没有 AGENTS.md：别的对话里的 AI 不知道各样东西在哪。说“检查一下我的知识库”可以补上");
   else if (!/<!--\s*知识库对照 开始/.test(agentsText)) warnings.push("AGENTS.md 里还没有“我的资料在哪”那一段：说“检查一下我的知识库”可以补上");
-  return { root, format: MAPPED_FORMAT, structure: "按登记", errors, warnings, stats: { files: tree.files.length, notes, growth_modules: [], types } };
+  const result = { root, format: MAPPED_FORMAT, structure: "按登记", errors, warnings, stats: { files: tree.files.length, notes, growth_modules: [], types } };
+  if (stage) result.conclusion = conclude(root, m, types, tree.files.map((f) => relOf(root, f)), agentsText, errors);
+  return result;
+}
+
+/**
+ * 建库收尾的结论（--stage quick）：新骨架的两档。
+ * 工作台能跑：关于我里有东西；档案写了类型画像和老板最关心；至少一个项目或客户。
+ * 标准版：再加至少一个产品、一份方法或判断、采访记录里有原话、AGENTS.md 没有还没填的尖括号。
+ */
+function conclude(root, m, types, files, agentsText, errors) {
+  const profile = read(join(root, m.profile.path));
+  const filled = (title) => { const sec = profile.split(/^## /m).find((x) => x.startsWith(title)); return Boolean(sec) && !/（第 \d+ 题后填/.test(sec) && sec.split("\n").slice(1).some((l) => l.trim()); };
+  const inDir = (dir) => files.filter((f) => f.startsWith(`${dir}/`) && !/(^|\/)README(-知识库)?\.md$/i.test(f));
+  const about = m.positions.关于我.path;
+  const need = [];
+  if (!inDir(about).length) need.push("“关于我”里还没有东西（基本情况）");
+  if (!filled("类型画像")) need.push("档案里的“类型画像”还没写");
+  if (!filled("老板最关心")) need.push("档案里的“老板最关心”还没写");
+  if (!(types.项目 || types.客户)) need.push("还没有一个项目或客户");
+  const more = [];
+  if (!types.产品) more.push("至少 1 个产品");
+  if (!inDir("05-方法与资料").length) more.push("至少 1 份方法或判断");
+  if (!inDir(`${m.positions.原件.path}/采访记录`).some((f) => read(join(root, f)).replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("采访记录里还没有原话");
+  if (/(?<!\]\()<(?![a-zA-Z/!])[^<>\n]{1,30}>/.test((agentsText || "").replace(/`[^`\n]*`/g, ""))) more.push("AGENTS.md 里还有没填的尖括号");
+  if (errors.length) return `还没建好：有 ${errors.length} 处要先改。`;
+  if (need.length) return `还没到“工作台能跑”，差：${need.join("；")}。`;
+  if (more.length) return `工作台能跑，标准版还差：${more.join("；")}。`;
+  return "标准版建好了。";
 }

@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
-  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED,
+  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels,
   readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
@@ -59,19 +59,13 @@ const POS_PAGE = {
 const NOT_OURS = new Set(["助理", "你是谁这一页"]);
 const CLASS_NEW_FOLDER = { 项目: "02-项目", 客户: "10-客户" };
 
-/** 状态的常见叫法对到类型库（只是提议，老板确认才算）。客户先认沉默、再认在谈、最后合作中：“待签约”算在谈 */
-const STATUS_SYNONYM = {
-  项目: [
-    [/^(active|doing|in[-_ ]?progress|ongoing|进行中|推进中|在做|执行中)$/i, "进行中"],
-    [/^(waiting|paused?|on[-_ ]?hold|blocked|pending|someday|等待|暂停|搁置|搁着|挂起)$/i, "搁着"],
-    [/^(completed?|done|finished|archived?|closed|cancell?ed|完成|已完成|已结束|结束|归档|已归档|取消)$/i, "已结束"],
-  ],
-  客户: [
-    [/流失|沉默|暂停|放弃|无效|lost|churn|inactive|dormant/i, "沉默"],
-    [/洽谈|报价|方案|线索|需求|意向|跟进|在谈|待签|初聊|接触|lead|prospect|negotiat/i, "在谈"],
-    [/成交|交付|合作|签约|已签|售后|复购|维护|active|won/i, "合作中"],
-  ],
-};
+/** 状态的常见叫法归到三个阶段（只是提议，老板确认才算）。先认已结束、再认未开始、最后进行中：“待签约”算未开始，“搁着、暂停”算进行中 */
+const PHASE_SYNONYM = [
+  [/完成|完结|结束|结项|归档|取消|作废|流失|沉默|放弃|无效|下架|下线|关停|停了|不再|失败|成功|^(done|completed?|finished|archived?|closed|cancell?ed|lost|churn(ed)?|inactive|dormant|won|dropped)$/i, "已结束"],
+  [/潜在|意向|线索|在谈|洽谈|报价|方案|需求|待签|初聊|接触|筹备|计划|还没|未开始|待启动|草稿|想学|观察|^(todo|planned|backlog|idea|lead|prospect|draft|not[-_ ]?started|new)$/i, "未开始"],
+  [/进行|推进|在做|执行|合作|交付|成交|签约|已签|售后|复购|维护|在卖|营业|已发|在学|等待|暂停|搁|挂起|^(active|doing|in[-_ ]?progress|ongoing|waiting|paused?|on[-_ ]?hold|blocked|pending|customer)$/i, "进行中"],
+];
+const guessPhase = (value) => PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null;
 const STATUS_KEYS = ["状态", "status", "阶段", "opportunity_stage", "stage"];
 const FIELD_SYNONYM = {
   更新: /^(更新|last_reviewed|last_updated|updated(_at)?|modified|date[-_ ]?modified|修改日期|更新日期)$/i,
@@ -194,9 +188,9 @@ function detectNames(root, type, objects, sampleSize = 12) {
   const statusMap = {};
   const unmapped = [];
   for (const v of statusValues) {
-    if ((TYPE_LIBRARY[type] || []).includes(v)) continue;
-    const hit = (STATUS_SYNONYM[type] || []).find(([re]) => re.test(v));
-    if (hit) statusMap[v] = hit[1]; else unmapped.push(v);
+    if (!hasPhases(type) || TYPE_LIBRARY[type][v]) continue; // 默认叫法本来就认得
+    const phase = guessPhase(v);
+    if (phase) statusMap[v] = phase; else unmapped.push(v);
   }
   const names = { sections: {}, fields: {}, stripDate: false, writable: false };
   for (const key of SECTION_KEYS) { const h = top(headingCount[key]); if (h) names.sections[key] = h; }
@@ -312,8 +306,8 @@ export function scan(rootIn) {
       const objects = listObjects(root, cls);
       const seen = detectNames(root, c.type, objects);
       // 旧结构的老板也可能用自己的阶段叫法：模板里没有的值，照常见叫法提一个，剩下的问
-      const extra = [...new Set(objects.map((o) => o.raw).filter((v) => v && !cls.statusMap[v] && !TYPE_LIBRARY[c.type].includes(v) && v !== "未知"))];
-      for (const v of extra) { const hit = (STATUS_SYNONYM[c.type] || []).find(([re]) => re.test(v)); if (hit) cls.statusMap[v] = hit[1]; else cls.unmapped.push(v); }
+      const extra = [...new Set(objects.map((o) => o.raw).filter((v) => v && !cls.statusMap[v] && !TYPE_LIBRARY[c.type][v] && v !== "未知"))];
+      for (const v of extra) { const phase = guessPhase(v); if (phase) cls.statusMap[v] = phase; else cls.unmapped.push(v); }
       cls.sampled = seen.sampled;
     }
     classes.push(cls);
@@ -358,7 +352,7 @@ function checkDraft(root, plan) {
     if (c.statusField && /[:：\s]/.test(c.statusField)) bad(`${c.type}的状态看哪一行，写的不像一个名字：${c.statusField}`);
     for (const [k, v] of Object.entries(c.statusMap || {})) {
       if (!plain(k) || /[=；;]/.test(k) || !k.trim()) bad(`${c.type}的状态对照里有个值写法不对：${k}`);
-      if (!TYPE_LIBRARY[c.type].includes(v)) bad(`${c.type}的状态对照“${k}=${v}”：${c.type}只有 ${TYPE_LIBRARY[c.type].join("、")}`);
+      if (!PHASES.includes(v)) bad(`${c.type}的状态对照“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}）`);
     }
     for (const v of [...Object.values(c.names?.sections || {}), ...Object.values(c.names?.fields || {}).flat()]) if (!plain(v) || !v.trim()) bad(`${c.type}的叫法里有一格带了换行或竖线`);
   }
@@ -402,7 +396,7 @@ export function finalize(draft) {
       c.fills = none.map((o) => ({ rel: o.rel, value: known.get(o.rel) || "" }));
       c.fillable = none.map((o) => o.rel);
       const field = c.statusField || DEFAULT_STATUS_FIELD;
-      items.push({ id: `补状态-${c.type}`, kind: "缺一块", say: `${c.type}有 ${none.length} 份没写状态，工作台上会显示“没标”。要补的话，在这几份文件的开头各加一行“${field}: <你说的状态>”（可选：${Object.keys(c.statusMap || {}).filter((k) => k !== c.statusMap[k]).join("、") || TYPE_LIBRARY[c.type].join("、")}），别的一个字不动：${none.slice(0, 8).map((o) => o.rel).join("；")}${none.length > 8 ? ` 等 ${none.length} 份` : ""}`, type: c.type });
+      items.push({ id: `补状态-${c.type}`, kind: "缺一块", say: `${c.type}有 ${none.length} 份没写状态，工作台上会显示“没标”。要补的话，在这几份文件的开头各加一行“${field}: <你说的状态>”（可选：${Object.keys(c.statusMap || {}).join("、") || defaultLabels(c.type).join("、")}），别的一个字不动：${none.slice(0, 8).map((o) => o.rel).join("；")}${none.length > 8 ? ` 等 ${none.length} 份` : ""}`, type: c.type });
     } else { delete c.fills; delete c.fillable; }
   }
   const agents = join(root, "AGENTS.md");
@@ -502,8 +496,10 @@ const NEW_PROFILE = (d) => `# 知识库档案\n\n这份知识库的登记：各�
 
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
-  const groups = TYPE_LIBRARY[c.type].map((std) => [std, Object.entries(c.statusMap || {}).filter(([k, v]) => v === std && k !== std).map(([k]) => k)]).filter(([, from]) => from.length);
-  return groups.length ? `状态看开头的“${field}”：${groups.map(([std, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${std}`).join("；")}` : `状态看开头的“${field}”（${TYPE_LIBRARY[c.type].join("、")}）`;
+  if (!hasPhases(c.type)) return `状态看开头的“${field}”，照原样显示`;
+  const map = Object.keys(c.statusMap || {}).length ? c.statusMap : TYPE_LIBRARY[c.type];
+  const groups = PHASES.map((phase) => [phase, Object.entries(map).filter(([, v]) => v === phase).map(([k]) => k)]).filter(([, from]) => from.length);
+  return `状态看开头的“${field}”：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
 };
 
 /** 这一类的新往来能不能直接记在对象自己的文件里：默认写法的、本 Skill 旧结构建的、老板标了可写的 */
@@ -520,7 +516,7 @@ export function agentsBlock(plan, accept = new Set()) {
     `- 这一段是摘要，登记在 \`${plan.profileTarget}\`（各样东西在哪、每类怎么认、状态怎么对、各自的叫法），以那份为准。我原有的文件夹和文件没有改名、没有搬动。`,
   ];
   if (where.length) lines.push(`- ${where.join("；")}。`);
-  const classes = plan.classes.filter((c) => c.count || accept.has(`建-${c.type}`) || accept.has("all"));
+  const classes = plan.classes.filter((c) => c.count || c.state !== "没有" || accept.has(`建-${c.type}`) || accept.has("all"));
   for (const c of classes) {
     const how = c.patterns.length ? `认 \`${c.patterns.join("；")}\`${c.nameFrom ? `，名称取${c.nameFrom}` : ""}` : "一个一份文件（或一个文件夹里的 README.md）";
     const s = c.names.sections || {};
@@ -583,7 +579,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     const called = [...SECTION_KEYS.filter((k) => s[k] && s[k] !== k).map((k) => (s[k] === DATED_HEADINGS ? "往来是一串带日期的小标题" : `“${k}”你叫“${s[k]}”`)), ...FIELD_KEYS.filter((k) => c.names.fields?.[k]?.length).map((k) => `“${k}”你写成 ${c.names.fields[k].join("、")}`)];
     const line = `${c.type}：在 ${c.folder}，${c.count} 个（${by || "空的"}）；${how}；${statusSay(c)}${called.length ? `；${called.join("，")}` : ""}${c.examples?.length ? `。例：${c.examples.join("、")}` : ""}`;
     if (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c))) same.push(line); else { renamed.push(line); renamedNames.push(c.type); }
-    if (c.unmapped?.length) decide.push(`${c.type}的状态里这几个值我对不上：${c.unmapped.join("、")}。它们各算${TYPE_LIBRARY[c.type].join("、")}里的哪一种？（不说的话，工作台上归到“${UNSORTED}”）`);
+    if (c.unmapped?.length) decide.push(`${c.type}的状态里这几个值我对不上：${c.unmapped.join("、")}。它们各算${PHASES.join("、")}里的哪一个阶段？（不说的话，工作台上归到“${UNSORTED}”）`);
     if (c.others?.length) decide.push(`${c.type}散在几处：我先按最多的 ${c.folder}（${c.count} 个）登记。另外还有 ${c.others.map((o) => `${o.folder}（${o.count} 个，最近 ${o.latest} 改过）`).join("、")}。一类只能登记一个文件夹：这几处是并过去（要搬文件，我会单独列清单、你逐项同意才搬）、另算一类，还是先不管？`);
     const missing = SECTION_KEYS.filter((k) => !s[k]);
     if (c.state !== "已登记" && c.count && missing.length && !isDefaultClass(c)) optional.push(`${c.type}的文件里我没认出这几块：${missing.join("、")}。有的话告诉我小标题叫什么；没有就留空，工作台上这一块不显示`);
@@ -683,7 +679,7 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   for (const c of plan.classes) {
     if (!ok(`补状态-${c.type}`) || !c.fills) continue;
     const field = c.statusField || DEFAULT_STATUS_FIELD;
-    const allowed = new Set([...TYPE_LIBRARY[c.type], ...Object.keys(c.statusMap || {})]);
+    const allowed = new Set([...defaultLabels(c.type), ...Object.keys(c.statusMap || {})]);
     for (const f of c.fills) {
       if (!f.value) continue;
       if (!allowed.has(f.value)) throw new Error(`${f.rel} 要补的状态“${f.value}”不认识（${c.type}可以写：${[...allowed].join("、")}）`);

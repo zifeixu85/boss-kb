@@ -117,7 +117,9 @@ function describe(root, kind, from, cwd, warnings) {
     const inbox = inboxPos.exists ? join(root, inboxPos.path) : null;
     if (!inbox) warnings.push(`登记的收件箱（${inboxPos.path}）现在没有：要写东西先问老板。`);
     const lay = resolveLayout(root);
-    return { ...base, how: "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。", structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
+    const ours = mapping.classes.length > 0 && mapping.classes.every((c) => !c.custom);
+    const how = ours ? "按最外层 知识库档案.md 的登记找。客户、项目、产品一个一份文件，新往来记在各自文件的“往来记录”末尾。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
+    return { ...base, format: ours ? "老板知识库（各样东西在哪登记在 知识库档案.md）" : base.format, how, structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
   }
   if (kind !== "v2") {
     const how = kind === "v1"
@@ -240,7 +242,10 @@ function checkWriteMapped(r, raw) {
   const owners = classesOf(r.root, m, norm(rel));
   if (owners.length) {
     const cls = owners.sort((x, y) => y.folder.length - x.folder.length)[0];
-    const objName = objectName(norm(rel), head(readHead(abs)), cls);
+    const fm = head(readHead(abs));
+    const objName = objectName(norm(rel), fm, cls);
+    // 默认写法的那几类里，开头写着这一类“类型”的文件是照本 Skill 的格式建的：往来直接记在它的“往来记录”末尾
+    if (owners.every((c) => !c.custom) && fm?.["类型"] === cls.type) return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
     if (!owners.every((c) => writable(c))) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, objName)}”。`);
     const where = cls.names.sections["往来记录"];
     return yes(where === DATED_HEADINGS
@@ -253,6 +258,10 @@ function checkWriteMapped(r, raw) {
     if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
     if (!/\.md$/i.test(abs)) return no("收件箱里新建的写成 .md 文件。");
     return yes("可以新建：收件箱里的一份新文件。文件开头写类型、日期、来源，标“待确认”。", copies);
+  }
+  if (norm(rel).toLowerCase() === norm(`${pos["报告"].path}/待确认的发现.md`).toLowerCase()) {
+    if (!exists) return no("还没有这份文件，库外不新建：把发现写成修改建议放进收件箱。");
+    return yes("可以追加：在最后一张“## 发现”卡后面加一张新卡，状态写“待确认”，不改别的。", copies);
   }
   if (inDir(rel, logDir)) {
     if (norm(dirname(rel)).toLowerCase() !== norm(logDir).toLowerCase() || !/\.md$/i.test(abs)) return no(`往来记录直接放在 ${logDir} 这一层，一个对象一份“<类型>-<名称>.md”。`);
@@ -282,7 +291,7 @@ function toText(r) {
   if (r.modules.length) lines.push("建库档案里启用的模块：", ...r.modules.map((m) => `- ${m.name} → ${m.path}${m.exists ? "" : "（这个文件夹现在没有）"}`));
   if (r.mapping) {
     const mp = r.mapping;
-    lines.push(`登记在：${mp.profile}（各样东西在哪、每类怎么认；以它为准）`, "各样东西在哪：", ...Object.entries(mp.positions).map(([k, p]) => `- ${k} → ${p.path}${p.exists ? "" : k === LOG_KEY ? "（用到时再建）" : "（现在没有）"}`));
+    lines.push(`登记在：${mp.profile}（各样东西在哪、每类怎么认；以它为准）`, "各样东西在哪：", ...Object.entries(mp.positions).filter(([k, p]) => p.exists || p.from === "登记" || !["助理", "你是谁这一页"].includes(k)).map(([k, p]) => `- ${k} → ${p.path}${p.exists ? "" : k === LOG_KEY ? "（用到时再建）" : "（现在没有）"}`));
     if (mp.classes.length) lines.push("我关注的：", ...mp.classes.map((c) => `- ${c.type} → ${c.folder}：${c.exists ? `${c.count} 个` : "这个文件夹现在没有"}${c.custom ? (c.writable ? "，老板登记了可写" : "，原有文件只读") : ""}${c.confirm === "已确认" ? "" : `（${c.confirm}）`}`));
   }
   if (r.readOnly.length) lines.push(`只读，不写：${r.readOnly.join("、")}`);

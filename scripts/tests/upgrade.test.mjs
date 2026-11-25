@@ -818,3 +818,33 @@ test("认对照表：老板原有的文件刚好放在默认位置（开头只�
   assert.deepEqual(c.errors, []);
   assert.doesNotMatch(c.warnings.join("\n"), /开头缺|没有那几行/);
 });
+
+// ---------- 新建的库：建库时就写好登记 ----------
+import { runInit } from "../init.mjs";
+
+test("建库：新建的库顺手把登记写进建库档案——不做升级检查，找库和体检就按登记认；助理、你是谁这一页不写", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-init-"));
+  runInit(root, { date: "2026-11-26" });
+  const m = readMapping(root);
+  assert.equal(m.listed, true);
+  assert.deepEqual(m.problems, []);
+  assert.deepEqual(Object.entries(m.positions).filter(([, p]) => p.from === "登记").map(([k, p]) => [k, p.path]), [["关于我", "02-关于我"], ["报告", "90-持续生长"], ["原件", "99-原始材料"], ["收件箱", "00-收件箱"], [LOG_KEY, "90-持续生长/往来记录"]]);
+  assert.deepEqual(m.classes.map((c) => [c.type, c.folder, c.confirm, c.statusField, c.derived]), [["项目", "06-项目", "已确认", "状态", false], ["客户", "04-客户", "已确认", "阶段", false]]);
+  assert.doesNotMatch(read(root, "01-AI协作/建库档案.md"), /助理|你是谁这一页/);
+  const text = report(plan(root));
+  assert.ok(text.startsWith("结论：各样东西在哪已经登记好了，可以直接接工作台。"));
+  assert.doesNotMatch(text, /同意我把登记写下来吗/, "已经登记好的不再问");
+  // 再跑一次建库脚本不重复写；升级检查写一遍也不改档案
+  const before = read(root, "01-AI协作/建库档案.md");
+  runInit(root, { date: "2026-11-27" });
+  assert.equal(read(root, "01-AI协作/建库档案.md"), before);
+  assert.deepEqual(apply(plan(root), { map: false, backupRoot: backupRoot() }).todo, []);
+});
+
+test("建库：就地建图的不在建库时写登记（老板原有的文件各有各的写法，等升级检查再登记）", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-init-"));
+  write(root, "客户资料/张总.md", "# 张总\n");
+  runInit(root, { date: "2026-11-26", map: { "04-客户": "客户资料" } });
+  assert.doesNotMatch(read(root, "01-AI协作/建库档案.md"), /## 我关注的|## 位置/);
+  assert.equal(readMapping(root).classes.find((c) => c.type === "客户").folder, "客户资料", "照旧按目录对应推出来");
+});

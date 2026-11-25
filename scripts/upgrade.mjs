@@ -15,7 +15,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED,
-  readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE,
+  readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 
@@ -413,6 +413,10 @@ export function finalize(draft) {
     items.push({ id: "补总目录", kind: "缺一块", say: `没有一张总表。要补的话，我在最外层新建一份 index.md，每个${listed.filter((c) => c.count).map((c) => c.type).join("、")}一行（名称、状态、链到原文件），以后查起来不用一个个翻` });
   }
   plan.items = items;
+  // 登记要不要动：和档案里现在写的比一比（已经登记好的库，不再问“同意写登记吗”）
+  const profAbs = join(root, plan.profileTarget);
+  plan.profileChanges = true;
+  if (isFile(profAbs)) { try { const cur = readFileSync(profAbs, "utf8"); plan.profileChanges = upsertSections(cur, profileSections(plan)) !== cur; } catch { /* 写的时候会报 */ } }
   return plan;
 }
 
@@ -439,6 +443,24 @@ export function profileSections(plan, accept = new Set()) {
     if (rows.length) out[`叫法：${c.type}`] = mdTable(NAMES_HEAD, rows);
   }
   return out;
+}
+
+/**
+ * 本 Skill 自己建的结构（00—06、90、99 九层）的登记：建库时直接写进建库档案，新库不用再做升级检查就能接工作台。
+ * layout 是各层实际在哪（标准结构就是层名本身）。助理、你是谁这一页不写。
+ */
+export function standardSections(layout = {}) {
+  const at = (id) => layout[id] || id;
+  const position = (key, path, state = "对得上") => ({ key, path, state });
+  const plan = {
+    root: "",
+    positions: [
+      position("关于我", at("02-关于我")), position("你是谁这一页", `${at("02-关于我")}/基本情况.md`, "没有"), position("助理", `${at("02-关于我")}/助理`, "没有"),
+      position("报告", at("90-持续生长")), position("原件", at("99-原始材料")), position("收件箱", at("00-收件箱")), position(LOG_KEY, `${at("90-持续生长")}/往来记录`),
+    ],
+    classes: [["项目", "06-项目"], ["客户", "04-客户"]].map(([type, layer]) => ({ type, folder: at(layer), confirm: "已确认", state: "旧结构", ...structuredClone(OLD_CLASS[type]) })),
+  };
+  return profileSections(plan);
 }
 
 /** 档案里已有同名小节时，认不认得出是登记的那张表：表头前几格要对上 */
@@ -574,9 +596,12 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
 
   // 一、结论
   const counted = seen.filter((c) => c.count);
-  const have = counted.length ? `${counted.map((c) => `${c.type} ${c.count} 个`).join("、")}我都认出来了` : "项目、客户这些我一类也没认出来";
-  const allSet = !renamed.length && !lack.length && !none.length && !decide.length && plan.hasBlock;
+  const empty = seen.filter((c) => !c.count).map((c) => c.type);
+  const have = counted.length ? `${counted.map((c) => `${c.type} ${c.count} 个`).join("、")}我都认出来了` : empty.length ? `${empty.join("、")}放哪已经清楚，只是里面现在还是空的` : "项目、客户这些我一类也没认出来";
+  const settled = !plan.profileChanges && !lack.length && !none.length && !decide.length;
+  const allSet = settled && plan.hasBlock;
   const verdict = allSet ? `都对得上，不用改什么。${have}。`
+    : settled ? `各样东西在哪已经登记好了，可以直接接工作台。${have}。只剩一件小事要你定。`
     : `不用搬、不用改名，把各样东西在哪登记一下就能接工作台。${have}${renamedNames.length ? `；${renamedNames.join("、")}只是放的地方或叫法和默认的不一样` : ""}${none.length ? `；${none.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有` : ""}。`;
   const out = [`结论：${verdict}`, `（知识库：${plan.root}。我只看了目录和每类几份文件的开头，没有通读，也没有改任何东西。）`, ""];
 
@@ -585,10 +610,11 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   out.push("要你定的：");
   asks.forEach((x, i) => out.push(`${i + 1}. ${x}`));
   let n = asks.length;
-  out.push(`${++n}. 同意我把登记写下来吗？写进 ${plan.profileTarget}${plan.profile ? "（只动登记那几节，别的内容不动）" : "（新建这份文件）"}。`);
-  out.push(`${++n}. 同意我动 AGENTS.md 吗？${mapLine.replace("[地图] ", "")}。不同意也行，登记照写，只是别的对话里的 AI 不会自动知道各样东西在哪。`);
+  if (plan.profileChanges) out.push(`${++n}. 同意我把登记写下来吗？写进 ${plan.profileTarget}${plan.profile ? "（只动登记那几节，别的内容不动）" : "（新建这份文件）"}。`);
+  if (!allSet) out.push(`${++n}. 同意我动 AGENTS.md 吗？${mapLine.replace("[地图] ", "")}。不同意也行，登记照写，只是别的对话里的 AI 不会自动知道各样东西在哪。`);
   if (lack.length) { out.push(`${++n}. 有，但缺一块（提议补上，你同意哪项做哪项）：`); for (const i of lack) out.push(`   - [${i.id}] ${i.say}`); }
   if (none.length) { out.push(`${++n}. 完全没有（要不要现在建）：`); for (const i of none) out.push(`   - [${i.id}] ${i.say}`); }
+  if (!n) out.push("（没有）");
   out.push("", "你确认以后我才动手。可以说“都按你说的办”，也可以只挑几项（比如“登记可以，别的先不要”）。", "");
 
   // 三、明细

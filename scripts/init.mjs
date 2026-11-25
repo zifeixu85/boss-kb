@@ -14,6 +14,7 @@ import { isMainModule, runCli,
   README_MARK, KB_README, READONLY_LABEL, EXCLUDE_LABEL, SKIP_DIRS, MANIFEST, EDITOR_FIELD, OBSIDIAN,
   read, isDir, parseFrontmatter, resolveLayout, cloudStatus, CLOUD_KEEP_NOTE, parentRulesWarning, usesObsidian,
 } from "./lib.mjs";
+import { standardSections } from "./upgrade.mjs";
 import { collectOriginals, manifestFile, refreshManifest } from "./originals.mjs";
 
 export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
@@ -355,7 +356,15 @@ ${mapTable}${intake}
 
 ## 下次补访
 ${mapped ? "先做接入清单：已知 / 待确认 / 冲突 / 缺失" : "从第 0 题开始（先问哪些东西不放进来；继续时说“继续建库”）"}
-`;
+${mapped ? "" : registry(layout)}`;
+}
+
+/**
+ * 登记（对照表）：各样东西在哪、项目和客户怎么认。工作台和别的工具照这份读，新建的库不用再做升级检查。
+ * 就地建图的不在这里写：老板原有的文件各有各的写法，等接入做完说“检查一下我的知识库”再登记。
+ */
+function registry(layout) {
+  return Object.entries(standardSections(layout)).map(([title, table]) => `\n## ${title}\n\n${table}\n`).join("");
 }
 
 const interviewFile = ({ date, who, kind }) => `---

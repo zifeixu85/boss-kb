@@ -423,7 +423,9 @@ const mdTable = (headRow, rows) => [`| ${headRow.join(" | ")} |`, `|${headRow.ma
 export function profileSections(plan, accept = new Set()) {
   const out = {};
   const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")));
-  out["位置"] = mdTable(POSITION_HEAD, plan.positions.filter(willExist).map((p) => [p.key, p.path]));
+  // “你是谁这一页”是助理那边的说法：这里不登记；档案里本来就登记过的照留
+  const keep = (p) => willExist(p) && (p.key !== "你是谁这一页" || p.state === "已登记");
+  out["位置"] = mdTable(POSITION_HEAD, plan.positions.filter(keep).map((p) => [p.key, p.path]));
   const classes = plan.classes.filter((c) => c.state !== "没有" || accept.has(`建-${c.type}`) || accept.has("all") || existsSync(join(plan.root, c.folder)));
   out["我关注的"] = mdTable(FOCUS_HEAD, classes.map((c) => (isDefaultClass(c)
     ? [c.type, c.folder, c.confirm || "待确认", "", "", "", ""]
@@ -489,7 +491,7 @@ const direct = (c, plan) => isDefaultClass(c) || plan.kind === "旧结构" || wr
 export function agentsBlock(plan, accept = new Set()) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p]));
   const has = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")));
-  const where = ["关于我", "你是谁这一页", "助理", "收件箱", "原件", "报告"].filter((k) => has(pos[k])).map((k) => `${k}在 \`${pos[k].path}\``);
+  const where = ["关于我", "助理", "收件箱", "原件", "报告"].filter((k) => has(pos[k])).map((k) => `${k}在 \`${pos[k].path}\``);
   const lines = [
     MAP_START,
     "## 我的资料在哪（给 AI 看）",
@@ -545,9 +547,11 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   const renamed = [];
   const decide = []; // 不答就定不下来的
   const optional = []; // 可以不答，有默认
+  const renamedNames = [];
   for (const p of plan.positions) {
+    if (p.key === "你是谁这一页") continue;
     if (["对得上", "已登记", "旧结构"].includes(p.state)) same.push(`${p.key}：${p.path}`);
-    else if (p.state === "叫法不一样") renamed.push(`${p.key}：在 ${p.path}`);
+    else if (p.state === "叫法不一样") { renamed.push(`${p.key}：在 ${p.path}`); renamedNames.push(p.key); }
   }
   const seen = plan.classes.filter((c) => !(c.state === "没有" && !c.count));
   for (const c of seen) {
@@ -556,7 +560,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     const s = c.names.sections || {};
     const called = [...SECTION_KEYS.filter((k) => s[k] && s[k] !== k).map((k) => (s[k] === DATED_HEADINGS ? "往来是一串带日期的小标题" : `“${k}”你叫“${s[k]}”`)), ...FIELD_KEYS.filter((k) => c.names.fields?.[k]?.length).map((k) => `“${k}”你写成 ${c.names.fields[k].join("、")}`)];
     const line = `${c.type}：在 ${c.folder}，${c.count} 个（${by || "空的"}）；${how}；${statusSay(c)}${called.length ? `；${called.join("，")}` : ""}${c.examples?.length ? `。例：${c.examples.join("、")}` : ""}`;
-    (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c)) ? same : renamed).push(line);
+    if (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c))) same.push(line); else { renamed.push(line); renamedNames.push(c.type); }
     if (c.unmapped?.length) decide.push(`${c.type}的状态里这几个值我对不上：${c.unmapped.join("、")}。它们各算${TYPE_LIBRARY[c.type].join("、")}里的哪一种？（不说的话，工作台上归到“${UNSORTED}”）`);
     if (c.others?.length) decide.push(`${c.type}散在几处：我先按最多的 ${c.folder}（${c.count} 个）登记。另外还有 ${c.others.map((o) => `${o.folder}（${o.count} 个，最近 ${o.latest} 改过）`).join("、")}。一类只能登记一个文件夹：这几处是并过去（要搬文件，我会单独列清单、你逐项同意才搬）、另算一类，还是先不管？`);
     const missing = SECTION_KEYS.filter((k) => !s[k]);
@@ -573,7 +577,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   const have = counted.length ? `${counted.map((c) => `${c.type} ${c.count} 个`).join("、")}我都认出来了` : "项目、客户这些我一类也没认出来";
   const allSet = !renamed.length && !lack.length && !none.length && !decide.length && plan.hasBlock;
   const verdict = allSet ? `都对得上，不用改什么。${have}。`
-    : `不用搬、不用改名，把各样东西在哪登记一下就能接工作台。${have}${renamed.length ? `，有 ${renamed.length} 样只是叫法和默认的不一样` : ""}${none.length ? `；有 ${none.length} 样现在没有` : ""}。`;
+    : `不用搬、不用改名，把各样东西在哪登记一下就能接工作台。${have}${renamedNames.length ? `；${renamedNames.join("、")}只是放的地方或叫法和默认的不一样` : ""}${none.length ? `；${none.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有` : ""}。`;
   const out = [`结论：${verdict}`, `（知识库：${plan.root}。我只看了目录和每类几份文件的开头，没有通读，也没有改任何东西。）`, ""];
 
   // 二、要你定的
@@ -581,7 +585,8 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   out.push("要你定的：");
   asks.forEach((x, i) => out.push(`${i + 1}. ${x}`));
   let n = asks.length;
-  out.push(`${++n}. 同意我把登记写下来吗？写进 ${plan.profileTarget}${plan.profile ? "（只动登记那几节）" : "（新建这份文件）"}；${mapLine.replace("[地图] ", "")}。不想动 AGENTS.md 就说一声。`);
+  out.push(`${++n}. 同意我把登记写下来吗？写进 ${plan.profileTarget}${plan.profile ? "（只动登记那几节，别的内容不动）" : "（新建这份文件）"}。`);
+  out.push(`${++n}. 同意我动 AGENTS.md 吗？${mapLine.replace("[地图] ", "")}。不同意也行，登记照写，只是别的对话里的 AI 不会自动知道各样东西在哪。`);
   if (lack.length) { out.push(`${++n}. 有，但缺一块（提议补上，你同意哪项做哪项）：`); for (const i of lack) out.push(`   - [${i.id}] ${i.say}`); }
   if (none.length) { out.push(`${++n}. 完全没有（要不要现在建）：`); for (const i of none) out.push(`   - [${i.id}] ${i.say}`); }
   out.push("", "你确认以后我才动手。可以说“都按你说的办”，也可以只挑几项（比如“登记可以，别的先不要”）。", "");

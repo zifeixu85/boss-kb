@@ -357,6 +357,16 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   const order = [at("结论："), at("要你定的："), at("1. 项目的状态里这几个值我对不上：on_ice"), at("同意我把登记写下来吗"), at("你确认以后我才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（只登记，不改你的文件）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
+  assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有。/, "结论里点名，不说“6 样”“1 样”");
+  assert.ok(at("同意我把登记写下来吗") < at("同意我动 AGENTS.md 吗"), "写登记和动 AGENTS.md 分成两条来问");
+  assert.doesNotMatch(text, /你是谁这一页/, "这是助理那边的说法：不登记、不提");
+  const own = copy("自定义");
+  apply(plan(own), { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.equal(readMapping(own).positions.你是谁这一页.from, "默认");
+  // 老板自己登记过这一行的，再检查不会把它删掉
+  write(own, "知识库档案.md", read(own, "知识库档案.md").replace("| 关于我 | 10-自我说明书 |", "| 关于我 | 10-自我说明书 |\n| 你是谁这一页 | 10-自我说明书/USER.md |"));
+  apply(plan(own), { backupRoot: backupRoot() });
+  assert.equal(readMapping(own).positions.你是谁这一页.from, "登记");
   const done = report(plan(upgraded("新结构")));
   assert.ok(done.startsWith("结论：都对得上，不用改什么。"));
 });

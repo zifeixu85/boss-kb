@@ -448,3 +448,134 @@ test("升级检查：文件夹不存在、参数不对时说人话", () => {
   assert.equal(cli().status, 1);
   assert.equal(cli(FIX("新结构"), "--乱写").status, 1);
 });
+
+// ---------- 本 Skill 自己认对照表：找库、写前检查、体检、安装 ----------
+import { findKb, checkWrite } from "../find_kb.mjs";
+import { detectKb, findKbUp } from "../access-lib.mjs";
+import { checkKnowledgeBase } from "../check.mjs";
+import { checkKb as installCheckKb, Refusal } from "../install.mjs";
+
+/** 做完升级检查的自定义结构 */
+const upgraded = (name = "自定义", opts = {}) => { const root = copy(name); apply(plan(root), { backupRoot: backupRoot(), ...opts }); return root; };
+const NO_ENV = { CODEX_HOME: join(tmpdir(), "boss-kb-没有这个-codex"), CLAUDE_CONFIG_DIR: join(tmpdir(), "boss-kb-没有这个-claude") };
+const find = (root, cwd = tmpdir()) => findKb({ kb: root, cwd }, NO_ENV);
+const can = (root, rel) => checkWrite(find(root), join(root, rel));
+
+test("认对照表：没登记过的自定义文件夹，认库、找库、体检都和以前一样", () => {
+  const root = FIX("自定义");
+  assert.equal(detectKb(root).kind, "agents");
+  const r = find(root);
+  assert.equal(r.mapping, undefined);
+  assert.match(r.format, /不是老板知识库格式/);
+  assert.equal(checkWrite(r, join(root, "00-临时方案草稿/a.md")).ok, false);
+  const c = checkKnowledgeBase(root);
+  assert.equal(c.format, null);
+  assert.ok(c.errors.some((e) => e.includes("缺少固定层：04-客户/")));
+});
+
+test("认对照表：登记过以后认成“按登记读的知识库”，从子文件夹往上也找得到，安装时不用再说“就用这个文件夹”", () => {
+  const root = upgraded();
+  assert.deepEqual(detectKb(root), { kind: "mapped", entry: "AGENTS.md" });
+  assert.equal(findKbUp(join(root, "30-项目实验室", "客户项目")), root);
+  assert.throws(() => installCheckKb(FIX("自定义"), false), Refusal, "没登记的还是要老板说一句");
+  assert.ok(installCheckKb(root, false).notes[0].includes("按登记读的知识库"));
+  assert.deepEqual(detectKb(FIX("新结构")), { kind: "mapped", entry: "AGENTS.md" }, "约定的新结构也是一种登记");
+  assert.equal(detectKb(FIX("旧结构")).kind, "v2", "本 Skill 建的照旧");
+});
+
+test("认对照表：找库时按登记说出七个位置和每一类在哪、各多少个", () => {
+  const root = upgraded("自定义", { accept: new Set(["建-助理"]) });
+  const r = find(root);
+  assert.equal(r.found, true);
+  assert.equal(r.mapping.profile, "知识库档案.md");
+  assert.deepEqual(Object.keys(r.mapping.positions), POSITION_KEYS);
+  assert.deepEqual(r.mapping.positions.关于我, { path: "10-自我说明书", exists: true, from: "登记" });
+  assert.equal(r.mapping.positions.助理.exists, true);
+  assert.equal(r.mapping.positions.报告.exists, false);
+  assert.deepEqual(r.mapping.classes.map((c) => [c.type, c.folder, c.count, c.writable]), [["项目", "30-项目实验室", 4, false], ["客户", "20-商业资产库/7-商机与项目推进库", 3, false]]);
+  assert.equal(r.inbox, join(root, "00-临时方案草稿"));
+  const text = spawnSync(process.execPath, [join(SCRIPTS, "find_kb.mjs"), "--kb", root, "--cwd", tmpdir()], { encoding: "utf8", env: { ...process.env, ...NO_ENV } }).stdout;
+  for (const s of ["登记在：知识库档案.md", "- 关于我 → 10-自我说明书", "- 收件箱 → 00-临时方案草稿", "- 项目 → 30-项目实验室：4 个，原有文件只读", "- 报告 → 90-日志与报告（现在没有）"]) assert.ok(text.includes(s), s);
+});
+
+test("认对照表：库外写——收件箱按登记的位置；登记的原有文件默认只读，往来写到登记的往来记录文件夹", () => {
+  const root = upgraded();
+  assert.equal(can(root, "00-临时方案草稿/2026-11-26-云杉-交接.md").ok, true);
+  assert.equal(can(root, "00-临时方案草稿/子文件夹/a.md").ok, false);
+  assert.equal(can(root, "00-临时方案草稿/2026-11-20-一个想法.md").ok, false, "同名不覆盖");
+  const own = can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md");
+  assert.equal(own.ok, false);
+  assert.ok(own.why.includes("只读") && own.why.includes("90-日志与报告/往来记录/客户-云杉物流.md"));
+  assert.ok(can(root, "30-项目实验室/客户项目/2026-03-10-茶礼小程序/项目总览.md").why.includes("往来记录/项目-茶礼小程序.md"), "名称去掉了日期前缀");
+  const log = can(root, "90-日志与报告/往来记录/客户-云杉物流.md");
+  assert.equal(log.ok, true);
+  assert.match(log.why, /可以新建/);
+  write(root, "90-日志与报告/往来记录/客户-云杉物流.md", "---\n类型: 往来记录\n---\n");
+  assert.match(can(root, "90-日志与报告/往来记录/客户-云杉物流.md").why, /可以追加/);
+  assert.equal(can(root, "90-日志与报告/往来记录/随便起的名字.md").ok, false);
+  for (const f of ["知识库档案.md", "AGENTS.md", "10-自我说明书/USER.md", "20-商业资产库/7-商机与项目推进库/商机总表.md", "工作台/x.md", "../外面.md"]) assert.equal(can(root, f).ok, false, f);
+  assert.equal(listObjects(root, readMapping(root).classes[1], { logDir: "90-日志与报告/往来记录" }).length, 3, "往来记录文件不会被当成新客户");
+});
+
+test("认对照表：老板标了可写、四个小节都对上的那一类，才往对象自己的文件里记；带日期小标题的加一个小标题", () => {
+  const root = upgraded();
+  const prof = read(root, "知识库档案.md");
+  write(root, "知识库档案.md", prof.replace("| 名称去掉日期前缀 | 是 |", "| 名称去掉日期前缀 | 是 |\n| 可写 | 是 |"));
+  const p = can(root, "30-项目实验室/客户项目/2026-03-10-茶礼小程序/项目总览.md");
+  assert.equal(p.ok, true);
+  assert.ok(p.why.includes("只在“关键进展 / 过程日志”这一节最后一行后面加一行"));
+  assert.equal(can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md").ok, false, "客户没标可写");
+  // 客户标了可写，但“现在”“来源”两个小节没对上：还是不能写
+  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 往来记录 | 带日期的小标题 |", "| 往来记录 | 带日期的小标题 |\n| 可写 | 是 |"));
+  assert.equal(can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md").ok, false);
+  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 下一步 | 下一步动作 |", "| 现在 | 概况 |\n| 来源 | 出处 |\n| 下一步 | 下一步动作 |"));
+  const c = can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md");
+  assert.equal(c.ok, true);
+  assert.match(c.why, /加一个带今天日期的小标题/);
+});
+
+test("认对照表：本 Skill 建的旧结构做完升级检查，库外写的规矩不变（往来记录还是记在客户、项目自己的文件里）", () => {
+  const root = upgraded("旧结构", { accept: new Set(["all"]) });
+  const r = find(root);
+  assert.equal(r.format, "新版老板知识库");
+  assert.equal(r.mapping.profile, "01-AI协作/建库档案.md");
+  assert.equal(r.layers.length, 9);
+  const c = checkWrite(r, join(root, "04-客户/企业客户/云杉物流.md"));
+  assert.equal(c.ok, true);
+  assert.match(c.why, /只在“往来记录”这一节最后一行后面加一行/);
+  assert.equal(checkWrite(r, join(root, "00-收件箱/2026-11-26-交接.md")).ok, true);
+  assert.equal(checkWrite(r, join(root, "01-AI协作/建库档案.md")).ok, false);
+});
+
+test("认对照表：体检——按登记读进来的原有文件不提示写法要改，只说登记对不对得上", () => {
+  const root = upgraded("自定义", { accept: new Set(["all"]) });
+  const c = checkKnowledgeBase(root);
+  assert.equal(c.format, "按登记读");
+  assert.deepEqual(c.errors, []);
+  assert.deepEqual(c.warnings, ["项目有 1 个的状态对不上（on_ice），工作台上归在“未归类”：在登记的状态对照里补上它算哪一种"]);
+  assert.deepEqual(c.stats.types, { 项目: 4, 客户: 3 });
+  assert.doesNotMatch(JSON.stringify(c), /缺少字段|缺少文件开头|缺少固定层/);
+  // 登记的文件夹没了、表头被改了：算错误
+  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 客户 | 20-商业资产库/7-商机与项目推进库 |", "| 客户 | 20-商业资产库/搬走了 |").replace("| 收件箱 | 00-临时方案草稿 |", "| 收件箱 | 00-没有这个 |"));
+  const bad = checkKnowledgeBase(root);
+  assert.ok(bad.errors.some((e) => e.includes("客户登记的文件夹 20-商业资产库/搬走了 现在没有")));
+  assert.ok(bad.errors.some((e) => e.includes("登记的收件箱（00-没有这个）现在没有")));
+});
+
+test("认对照表：体检——用默认写法的那几类才查文件开头（约定第 3 节的必填项、状态、确认、隐私）", () => {
+  const root = copy("新结构");
+  assert.deepEqual(checkKnowledgeBase(root).errors, []);
+  write(root, "02-项目/缺东西.md", "---\n类型: 项目\n名称: 缺东西\n状态: 冲刺中\n确认: 好\n---\n");
+  write(root, "02-项目/没有开头.md", "正文。\n");
+  const w = checkKnowledgeBase(root).warnings;
+  assert.ok(w.includes("开头缺 更新、隐私、来源：02-项目/缺东西.md"));
+  assert.ok(w.some((x) => x.startsWith("状态“冲刺中”不是项目的状态")));
+  assert.ok(w.some((x) => x.startsWith("确认只能是")));
+  assert.ok(w.includes("文件开头没有那几行登记信息：02-项目/没有开头.md"));
+  assert.ok(w.some((x) => x.includes("AGENTS.md 里还没有“我的资料在哪”那一段")));
+});
+
+test("认对照表：库外读写的说明里写了有登记时怎么找、怎么写", () => {
+  const text = readFileSync(join(SCRIPTS, "..", "references", "库外读写.md"), "utf8");
+  for (const s of ["知识库档案.md", "位置", "我关注的", "往来记录（写不进原文件时放这）", "可写"]) assert.ok(text.includes(s), s);
+});

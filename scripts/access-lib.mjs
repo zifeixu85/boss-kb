@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve, dirname, parse, sep, isAbsolute, relative, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isObsidianEditor } from "./lib.mjs";
+import { readMapping, ROOT_PROFILE } from "./mapping.mjs";
 
 export const SKILL_NAME = "boss-kb";
 /** 并进来之前的名字：装在电脑上的旧文件夹、全局规则里的旧标记都要认得。 */
@@ -165,13 +166,20 @@ export function normalizeInputPath(raw, base) {
   return abs.length > root.length ? abs.replace(/[\\/]+$/, "") : abs;
 }
 
-/** 看一个文件夹是不是老板知识库：v2（AGENTS.md 有维护标记）、v1（知识库说明.md）、只有 AGENTS.md、都不是。 */
+/** 根目录有一份登记过的档案（知识库档案.md，里面有“位置”或“我关注的”表）：老板自己的结构，按登记读 */
+function hasListedProfile(dir) {
+  if (!isFile(join(dir, ROOT_PROFILE))) return false;
+  try { return readMapping(dir).listed; } catch { return false; }
+}
+
+/** 看一个文件夹是不是老板知识库：v2（AGENTS.md 有维护标记）、mapped（根目录有登记过的档案，按对照表读）、v1（知识库说明.md）、只有 AGENTS.md、都不是。 */
 export function detectKb(dir) {
   const agents = join(dir, "AGENTS.md");
   if (isFile(agents)) {
     const m = readText(agents).match(KB_MARK);
     if (m) return { kind: "v2", entry: "AGENTS.md", version: Number(m[1]) };
   }
+  if (hasListedProfile(dir)) return { kind: "mapped", entry: isFile(agents) ? "AGENTS.md" : ROOT_PROFILE };
   const v1 = join(dir, V1_FILE);
   if (isFile(v1)) return { kind: "v1", entry: V1_FILE, marked: V1_MARK.test(readText(v1)) };
   if (isFile(agents)) return { kind: "agents", entry: "AGENTS.md" };
@@ -183,7 +191,7 @@ export function findKbUp(start) {
   let dir = resolve(start);
   for (;;) {
     const kind = detectKb(dir).kind;
-    if (kind === "v2" || kind === "v1") return dir;
+    if (kind === "v2" || kind === "v1" || kind === "mapped") return dir;
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;

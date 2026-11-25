@@ -131,12 +131,12 @@ description: 老板知识库：通过一问一答的采访，把老板的生意�
 | `references/安装与全局规则.md` | 安装、记下知识库在哪（“我的知识库”Skill 和全局规则那一段的原文和位置）、换库、卸载、手工装 |
 | `references/常见问题.md`、`references/官方说法核对.md` | 权限、装完没反应、打开方式、云盘和路径；Codex 和 Claude Code 的官方说法与本机实测 |
 | `scripts/init.mjs` | 搭骨架（只补缺的；`--dry-run` 先看；`--obsidian` 按 Obsidian 写法建，文件夹里有 `.obsidian` 时自动，老板不用就带 `--plain`；`--map`、`--readonly`、`--exclude` 带了任一个都按就地建图；`--update-agents` 在已有 AGENTS.md 末尾追加，暂缓后补时不用再带 `--map` 这些参数；`--refresh-originals <文件夹>` 老板确认是自己改的以后重新登记原件） |
-| `scripts/check.mjs` | 体检（只读）；`--stage quick` 查快速版，`--stage connect` 查接入（标准结构用不了）；输出里有一行“体检结论”，`--brief` 只打这一行和一句验收提醒。规则拆在 `check-*.mjs` 里 |
+| `scripts/check.mjs` | 体检（只读）；`--stage quick` 查快速版，`--stage connect` 查接入（标准结构用不了）；输出里有一行“体检结论”，`--brief` 只打这一行和一句验收提醒。规则拆在 `check-*.mjs` 里。老板自己的结构（根目录有登记过的 `知识库档案.md`）按登记体检：只查登记对不对得上，原有文件不提示写法要改（`check-mapped.mjs`） |
 | `scripts/upgrade.mjs` | 升级检查：默认只读，出差异清单和草案（`--json`）；`--plan` 带回改过的草案；老板确认后 `--write`（`--accept` 点名同意的补和建，`--no-map` 不动 AGENTS.md），改之前备份 |
 | `scripts/mapping.mjs` | 读对照表的唯一一处：档案在哪、七个位置、每类怎么认（文件怎么认、名称取自、状态对照）、每类的叫法；带一份类型库 |
 | `scripts/maintain.mjs` | 定期维护（只读）：冗余、问题、过期、积压、体量、结构建议六类信号，分成“我可以直接改的”和“要你确认的”（分类规则在 `maintain-check.mjs`）；`--write` 只在 `<90 层>/体检/` 新建一份报告 |
 | `scripts/index.mjs` | 找出还没进 README 索引的文件；`--write` 只追加，有了真内容就去掉“（暂时没有）”占位行；补出的行“一句话”先写（待补） |
-| `scripts/find_kb.mjs` | 在别的项目里找知识库、认格式和编辑器、列出各层和收件箱；`--check "<文件>"` 看库外能不能写这个位置（只读） |
+| `scripts/find_kb.mjs` | 在别的项目里找知识库、认格式和编辑器、列出各层和收件箱；有登记的（对照表）按登记列出七个位置和每一类在哪；`--check "<文件>"` 看库外能不能写这个位置（只读） |
 | `scripts/install.mjs` | 安装或更新本 Skill，并在全局规则里记下知识库在哪（`--kb "<知识库>"`）；`--dry-run` 预演、`--status` 看现状、`--uninstall` 卸载；改之前备份到 `~/.boss-kb/备份/` |
 | `NOTICE.md`、`LICENSE` | 出处与思路来源；Apache-2.0 许可全文 |
 

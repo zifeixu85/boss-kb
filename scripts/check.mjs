@@ -14,6 +14,7 @@ import { CONNECT_ON_STANDARD, DATE, PLANNED, ENTRY_DEFERRED, ENTRY_DONE, INFERRE
 import { checkEntry, checkClaude } from "./check-entry.mjs";
 import { checkSnapshot, checkOriginals, checkBrand, indexedProducts, checkReadmes, checkOtherFiles, scanFiles } from "./check-files.mjs";
 import { stageCheck, buildSummary, summaryLine } from "./check-stage.mjs";
+import { isMappedKb, checkMapped } from "./check-mapped.mjs";
 
 export { ENTRY_DEFERRED, INFERRED_NOTE, summaryLine };
 export const STAGES = ["quick", "connect"];
@@ -116,6 +117,9 @@ export function checkKnowledgeBase(rootArg, { forbid = [], stage = null } = {}) 
       warnings, stats: {},
     };
   }
+
+  // 老板自己的结构（或约定的新结构）：根目录有登记过的 知识库档案.md。按登记体检，原有文件不提示写法要改；--stage 是给本 Skill 建的结构用的，这里不出结论
+  if (isMappedKb(root, agentsText, MARK_START)) return checkMapped(root, agentsText);
 
   const { layout, structure, profile, readonly, noread, excluded, originals, sample, obsidian } = resolveLayout(root);
   const manifestPath = join(root, MANIFEST);

@@ -15,7 +15,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase,
-  readMapping, listObjects, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
+  readMapping, listObjects, matchFiles, isSummaryName, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 
@@ -71,7 +71,9 @@ const PHASE_SYNONYM = [
 /** 带否定的（未完成、暂不合作、无意向、待完成）、带“成功”的（签约成功算进行中还是已结束说不准）不猜，留给老板说 */
 const UNSURE = /未|没|不|非|无|暂不|待.*完成|成功/;
 const SURE = new Set(["未开始", "还没开始", "不再合作", "暂停"]);
-const guessPhase = (value) => (UNSURE.test(value) && !SURE.has(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
+/** 老板定过的几种说法，先认（2026-11-26：“报了价没回”算未开始） */
+const DECIDED = [[/报了?价|报过价|发了?方案|等.*回(复|话)?$/, "未开始"]];
+const guessPhase = (value) => DECIDED.find(([re]) => re.test(value))?.[1] || (UNSURE.test(value) && !SURE.has(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
 const STATUS_KEYS = ["状态", "status", "阶段", "opportunity_stage", "stage"];
 const FIELD_SYNONYM = {
   更新: /^(更新|last_reviewed|last_updated|updated(_at)?|modified|date[-_ ]?modified|修改日期|更新日期)$/i,
@@ -128,7 +130,7 @@ const NOT_OBJECT = /^(readme|readme-知识库|index|索引|agents|claude)\.md$/i
 /** 看一个文件夹里的对象是怎么放的：一份一个、带前缀的、还是每个文件夹里一份同名的。返回 { patterns, nameFrom, hintText } */
 function detectLayout(root, folder) {
   const files = mdUnder(root, folder, 3);
-  const direct = files.filter((f) => !f.includes("/") && !NOT_OBJECT.test(f));
+  const direct = files.filter((f) => !f.includes("/") && !NOT_OBJECT.test(f) && !isSummaryName(f));
   // 每个文件夹里一份同名文件（*/README.md、*/*/项目总览.md）
   const groups = new Map();
   for (const f of files) {
@@ -397,13 +399,30 @@ export function finalize(draft) {
     c.count = objects.length;
     c.by = by;
     c.examples = objects.slice(0, 3).map((o) => `${o.name}（${o.status}）`);
-    const none = objects.filter((o) => o.status === NO_STATUS);
+    // 汇总类的文件（原话集、价格表……）不算对象：列出来请老板核对
+    c.summaries = matchFiles(root, c.folder, ["*.md", "*/*.md", ...(c.patterns || [])]).filter((r) => isSummaryName(r.split("/").pop()));
+    const none = hasPhases(c.type) ? objects.filter((o) => o.status === NO_STATUS) : [];
     if (none.length) {
       const known = new Map((c.fills || []).map((f) => [f.rel, f.value || ""]));
-      c.fills = none.map((o) => ({ rel: o.rel, value: known.get(o.rel) || "" }));
+      // 状态写在正文里的（“状态：暂停”），照着提一个，老板确认才加
+      // 正文里有一行“状态：暂停”的，照着填；“当前状态”这一节第一行是一句话的（“有点悬”），只念给老板听，不替他填
+      const bodyOf = (rel) => readHead(join(root, rel)).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---/, "");
+      const fromBody = (rel) => (bodyOf(rel).match(/^\s*[-*]?\s*(?:状态|进度|阶段)\s*[:：]\s*([^\s|，。,；;]{1,12})/m) || [])[1] || "";
+      const nowTitle = c.names?.sections?.现在;
+      const hintOf = (rel) => {
+        const sec = sections(bodyOf(rel)).find((x) => (nowTitle && x.title === nowTitle) || /^(现在|当前状态|现状|当前进展)/.test(x.title));
+        const line = sec && sec.body.split("\n").map((l) => l.trim()).find(Boolean);
+        return line && line.length <= 14 ? line : ""; // 长的是一段说明，不是状态
+      };
+      c.fills = none.map((o) => ({ rel: o.rel, value: known.get(o.rel) || fromBody(o.rel), seen: fromBody(o.rel), hint: fromBody(o.rel) ? "" : hintOf(o.rel) }));
       c.fillable = none.map((o) => o.rel);
+      for (const f of c.fills) if (f.value && !toPhase(c.type, f.value) && !c.statusMap[f.value]) { const g = guessPhase(f.value); if (g) c.statusMap[f.value] = g; else if (!c.unmapped?.includes(f.value)) (c.unmapped ||= []).push(f.value); }
       const field = c.statusField || DEFAULT_STATUS_FIELD;
-      items.push({ id: `补状态-${c.type}`, kind: "缺一块", say: `${c.type}有 ${none.length} 份没写状态，工作台上会显示“没标”。要补的话，在这几份文件的开头各加一行“${field}: <你说的状态>”（可选：${Object.keys(c.statusMap || {}).join("、") || defaultLabels(c.type).join("、")}），别的一个字不动：${none.slice(0, 8).map((o) => o.rel).join("；")}${none.length > 8 ? ` 等 ${none.length} 份` : ""}`, type: c.type });
+      const seen = c.fills.filter((f) => f.seen);
+      const phaseOf = (v) => { const p = c.statusMap[v] || toPhase(c.type, v); return p ? `算${p}` : "不知道算哪个阶段，要你说"; };
+      const list = none.slice(0, 8).map((o) => { const f = c.fills.find((x) => x.rel === o.rel); return f.seen ? `${o.name}（正文里写着“${f.seen}”，${phaseOf(f.seen)}）` : f.hint ? `${o.name}（正文里写着“${f.hint}”，要你说算哪个阶段）` : `${o.name}（没写）`; }).join("；");
+      items.push({ id: `补状态-${c.type}`, kind: "缺一块", type: c.type,
+        say: `${c.type}有 ${none.length} 份开头没写状态，工作台“我关注的”里会显示“没标”、分不出哪些还在做。补的办法是在每份开头加一行“${field}: <你说的状态>”${seen.length ? `，其中 ${seen.length} 份正文里写了，我照着填` : ""}；没写的你说一下各算哪个阶段（未开始、进行中、已结束；暂停、搁着的算已结束，以后可以改回来）。别的一个字不动：${list}${none.length > 8 ? ` 等 ${none.length} 份` : ""}` });
     } else { delete c.fills; delete c.fillable; }
   }
   const agents = join(root, "AGENTS.md");
@@ -592,6 +611,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     if (c.state !== "已登记" && c.count && missing.length && !isDefaultClass(c)) optional.push(`${c.type}的文件里我没认出这几块：${missing.join("、")}。有的话告诉我小标题叫什么；没有就留空，工作台上这一块不显示`);
     if (c.sampled && c.count > c.sampled) optional.push(`${c.type}我只抽了 ${c.sampled} 份看叫法，别的文件里要是有别的状态值，以后遇到再补`);
   }
+  for (const c of seen) if (c.summaries?.length) decide.push(`${c.summaries.map((r) => r.split("/").pop().replace(/\.md$/i, "")).join("、")}看起来是汇总（一份里写着很多个），我没算成${c.type}，当一篇资料看。对吗？`);
   for (const x of plan.problems || []) decide.push(x);
   const lack = plan.items.filter((i) => i.kind === "缺一块");
   const none = plan.items.filter((i) => i.kind === "没有");
@@ -606,7 +626,12 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
   const verdict = allSet ? `都对得上，不用改什么。${have}。`
     : settled ? `各样东西在哪已经登记好了，可以直接接工作台。${have}。只剩一件小事要你定。`
     : `不用搬、不用改名，把各样东西在哪登记一下就能接工作台。${have}${renamedNames.length ? `；${renamedNames.join("、")}只是放的地方或叫法和默认的不一样` : ""}${none.length ? `；${none.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有` : ""}。`;
-  const out = [`结论：${verdict}`, `（知识库：${plan.root}。我只看了目录和每类几份文件的开头，没有通读，也没有改任何东西。）`, ""];
+  // 登记好以后，工作台哪几页能用、哪几页还要先建东西（约定 9.6：说清每一块对应工作台哪一页）
+  const has = (k) => { const p = plan.positions.find((x) => x.key === k); return p && !["没有", "登记的找不到了"].includes(p.state); };
+  const canPages = [counted.length ? `“我关注的”（${counted.map((c) => c.type).join("、")}）` : null, has("报告") ? "报告页" : null, has("收件箱") ? "驾驶舱里“要你确认的资料”" : null].filter(Boolean);
+  const notPages = [!has("报告") ? "报告页（要先有放报告的文件夹）" : null, !has("收件箱") ? "驾驶舱里“要你确认的资料”（要先有收件箱）" : null].filter(Boolean);
+  const pagesLine = `登记好以后，工作台上${canPages.length ? `能用的：${canPages.join("、")}` : "还没有能用的页面"}${notPages.length ? `；还用不了：${notPages.join("、")}` : ""}。`;
+  const out = [`结论：${verdict}`, pagesLine, `（知识库：${plan.root}。我只看了目录和每类几份文件的开头，没有通读，也没有改任何东西。）`, ""];
 
   // 二、要你定的
   const asks = [...decide];

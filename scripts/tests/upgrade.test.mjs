@@ -260,7 +260,7 @@ test("升级检查：有文件但没写状态——提议补，逐份列出来�
   const draft = scan(root);
   let p = finalize(draft);
   const item = p.items.find((i) => i.id === "补状态-项目");
-  assert.match(item.say, /2 份没写状态/);
+  assert.match(item.say, /2 份开头没写状态/);
   assert.match(item.say, /status: <你说的状态>/);
   assert.deepEqual(cls(p, "项目").fills.map((f) => f.value), ["", ""]);
   // 老板只说了其中一份
@@ -1084,4 +1084,37 @@ test("升级检查：别人模板建的“六类资产库”——老板说明�
   assert.deepEqual([cls(p, "客户").folder, cls(p, "客户").count], ["3-客户需求库", 2]);
   assert.deepEqual([cls(p, "产品").folder, cls(p, "产品").count], ["2-产品库", 1]);
   assert.match(report(p), /最外层还没有 AGENTS\.md（给 AI 看的地图）：新建一份/);
+});
+
+// ---------- 2026-11-26 实测：花艺工作室（六类资产库） ----------
+test("实测：客户在子文件夹里一家一份、顶层是原话集和成交反馈；产品库里有价格表——汇总不算对象，列出来问", () => {
+  const root = kb({
+    "3-客户需求库/企业客户/云杉物流.md": "# 云杉物流\n\n## 当前状态\n有点悬\n", "3-客户需求库/企业客户/松果设计.md": "# 松果设计\n\n## 当前状态\n去年合作过今年没续\n",
+    "3-客户需求库/客户原话集.md": "# 原话集\n", "3-客户需求库/成交反馈.md": "# 反馈\n",
+    "2-产品库/春季花束.md": "# 春季花束\n", "2-产品库/婚礼套餐.md": "# 婚礼套餐\n", "2-产品库/价格表.md": "| 产品 | 价格 |\n",
+    "7-正在做的事/工作室续租.md": "# 续租\n状态：已完成\n", "7-正在做的事/双周款.md": "# 双周款\n状态：暂停\n", "7-正在做的事/圣诞企业礼盒.md": "# 礼盒\n- 状态：报了价没回\n", "7-正在做的事/新店选址.md": "# 选址\n",
+  });
+  const p = plan(root);
+  assert.equal(cls(p, "客户").count, 2);
+  assert.equal(cls(p, "产品").count, 2);
+  const text = report(p);
+  assert.match(text, /客户原话集、成交反馈看起来是汇总.*没算成客户/);
+  assert.match(text, /价格表看起来是汇总.*没算成产品/);
+  assert.match(text, /^登记好以后，工作台上能用的：“我关注的”（项目、客户、产品）；还用不了：报告页/m, "说清补了有什么用");
+  const fills = Object.fromEntries(cls(p, "项目").fills.map((f) => [f.rel.split("/").pop(), f.value]));
+  assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
+  assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);
+  assert.match(text, /云杉物流（正文里写着“有点悬”，要你说算哪个阶段）/);
+  assert.equal(cls(p, "客户").fills.find((f) => f.rel.endsWith("云杉物流.md")).value, "", "一句话的判断不替老板填");
+  assert.doesNotMatch(text, /相对日期|负责人|期限/);
+  // 照着正文补上状态以后，工作台按阶段分得出来
+  apply(p, { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() });
+  const m = readMapping(root);
+  assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "项目")).map((o) => `${o.name}:${o.status}`).sort(), ["双周款:已结束", "圣诞企业礼盒:未开始", "工作室续租:已结束", "新店选址:没标"]);
+  assert.equal(listObjects(root, m.classes.find((c) => c.type === "客户")).length, 2);
+});
+
+test("实测：升级检查的说明写明——一定先跑脚本、第一屏原样给、不加无关建议、数错了不悄悄纠正、只看当前文件夹", () => {
+  const doc = readFileSync(join(SCRIPTS, "..", "references", "升级检查.md"), "utf8");
+  for (const t of ["一定先跑脚本", "第一屏原样给老板", "另外还有 N 处和这次无关的小问题，想听再说", "不悄悄纠正", "不去翻别的对话", "原话集", "报了价没回"]) assert.ok(doc.includes(t), t);
 });

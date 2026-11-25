@@ -81,6 +81,12 @@ export const UNSORTED = "未归类";
 export const DEFAULT_PATTERNS = ["*.md", "*/README.md"];
 const SKIP = new Set(["工作台", "node_modules", ".git", ".obsidian", ".trash"]);
 const NOT_OBJECT = /^(readme|readme-知识库|index|索引|agents|claude)\.md$/i;
+/**
+ * 一份写着很多个对象的汇总（客户原话集、成交反馈、价格表、商机总表……）不算一个对象（约定 9.7：不拆，只当一篇资料）。
+ * 只看文件名的结尾；“文件怎么认”里写死了文件名的照认。工作台要用同一条。
+ */
+export const SUMMARY_NAME = /(总表|汇总|清单|列表|价格表|价目表|报价单|原话集|合集|集锦|反馈|模板|索引|目录)\.md$/i;
+export const isSummaryName = (name) => SUMMARY_NAME.test(name);
 const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
 const yes = (s) => /^(是|可写|yes|true|开)$/i.test(String(s || "").trim());
@@ -345,7 +351,7 @@ export function listObjects(root, cls, { logDir = null } = {}) {
     const literal = !pat.split("/").pop().includes("*");
     for (const rel of matchFiles(root, cls.folder, [pat])) {
       if (seen.has(rel)) continue;
-      if (!literal && NOT_OBJECT.test(rel.split("/").pop())) continue;
+      if (!literal && (NOT_OBJECT.test(rel.split("/").pop()) || isSummaryName(rel.split("/").pop()))) continue;
       if (logDir && rel.startsWith(`${logDir}/`)) continue;
       const fm = head(readHead(join(root, rel)));
       const t = fm && typeof fm["类型"] === "string" ? fm["类型"] : "";

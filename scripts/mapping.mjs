@@ -1,0 +1,333 @@
+// 对照表（约定“骨架与对象格式”第 9 节）：老板已有的知识库不搬、不改名、不改字段，档案里登记
+// 各样东西在哪（“位置”表）、每类对象怎么认（“我关注的”表）、每类自己的叫法（“叫法：<类>”小节）。
+// 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
+// 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+/** 类型库（约定 2.1）：工作台和本 Skill 各带一份同样的；改了要升版本 */
+export const TYPE_LIBRARY_VERSION = "2026-11-24";
+export const TYPE_LIBRARY = {
+  项目: ["进行中", "搁着", "已结束"],
+  客户: ["在谈", "合作中", "沉默"],
+  产品: ["在卖", "筹备", "下架"],
+  案例: ["可对外", "仅内部"],
+  作品: ["草稿", "已发", "下线"],
+  渠道: ["在做", "观察", "停了"],
+  门店: ["营业", "筹备", "关停"],
+  伙伴: ["在合作", "暂停"],
+  主题: ["在学", "放着"],
+};
+export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
+
+/** 档案按顺序找（约定 9.1）：根目录那份优先 */
+export const ROOT_PROFILE = "知识库档案.md";
+export const OLD_PROFILE = "01-AI协作/建库档案.md";
+
+/** “位置”表左列的七个名字（约定 9.2，一字不改）和新结构的默认位置 */
+export const LOG_KEY = "往来记录（写不进原文件时放这）";
+export const POSITION_KEYS = ["关于我", "你是谁这一页", "助理", "报告", "原件", "收件箱", LOG_KEY];
+export const DEFAULT_POSITIONS = {
+  关于我: "01-关于我", 你是谁这一页: "01-关于我/USER.md", 助理: "01-关于我/助理", 报告: "90-日志与报告",
+  原件: "99-原始材料", 收件箱: "00-收件箱", [LOG_KEY]: "90-日志与报告/往来记录",
+};
+/** 本 Skill 建的旧结构（00—06、90、99）：没登记时这七样在哪。layer 是“目录对应”表里的层名 */
+const OLD_POSITIONS = [
+  ["关于我", "02-关于我", ""], ["你是谁这一页", "02-关于我", "基本情况.md"], ["助理", "02-关于我", "助理"], ["报告", "90-持续生长", ""],
+  ["原件", "99-原始材料", ""], ["收件箱", "00-收件箱", ""], [LOG_KEY, "90-持续生长", "往来记录"],
+];
+
+export const POSITION_HEAD = ["是什么", "在哪"];
+export const FOCUS_HEAD = ["类型", "文件夹", "确认", "文件怎么认", "名称取自", "状态字段", "状态对照"];
+export const NAMES_HEAD = ["标准", "我的叫法"];
+/** “叫法：<类>”左列固定的几项（约定 9.4）。“可写”是 9.5 的开关，登记在这里是本 Skill 的建议，等 A梦 定 */
+export const SECTION_KEYS = ["现在", "下一步", "往来记录", "来源"];
+export const FIELD_KEYS = ["更新", "隐私", "工作文件夹", "确认", "来源"];
+export const STRIP_DATE_KEY = "名称去掉日期前缀";
+export const WRITABLE_KEY = "可写";
+export const DATED_HEADINGS = "带日期的小标题";
+export const DEFAULT_STATUS_FIELD = "状态";
+export const NO_STATUS = "没标";
+export const UNSORTED = "未归类";
+
+/** 没写“文件怎么认”时的默认（约定 9.3）：<名称>.md 或 <名称>/README.md */
+export const DEFAULT_PATTERNS = ["*.md", "*/README.md"];
+const SKIP = new Set(["工作台", "node_modules", ".git", ".obsidian", ".trash"]);
+const NOT_OBJECT = /^(readme|readme-知识库|index|索引|agents|claude)\.md$/i;
+const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+const yes = (s) => /^(是|可写|yes|true|开)$/i.test(String(s || "").trim());
+export const cleanPath = (s) => String(s ?? "").trim().replace(/^`|`$/g, "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
+const isAbs = (raw) => /^\s*`?([\\/]|[A-Za-z]:)/.test(String(raw || ""));
+const safeRel = (s) => Boolean(s) && !s.split("/").includes("..") && !/^[A-Za-z]:/.test(s) && !s.split("/").some((p) => p.startsWith(".") || SKIP.has(p));
+
+/** 拆一行表格（不处理转义的 |：对照表的格子里不该有） */
+const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replace(/^`|`$/g, ""));
+
+/** 文本按二级标题切成小节：[{ title, start, end, body }]，start/end 是行号（end 不含） */
+export function sections(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let fence = false;
+  lines.forEach((l, i) => {
+    if (/^\s*```/.test(l)) fence = !fence;
+    if (!fence && /^##\s+\S/.test(l)) out.push({ title: l.replace(/^##\s+/, "").trim(), start: i });
+  });
+  out.forEach((s, k) => { s.end = k + 1 < out.length ? out[k + 1].start : lines.length; s.body = lines.slice(s.start + 1, s.end).join("\n"); });
+  return out;
+}
+
+/** 某个小节里的表：{ head, rows }；没有这一节返回 null，有节没表返回空表 */
+export function sectionTable(text, title) {
+  const sec = sections(text).find((s) => s.title === title);
+  if (!sec) return null;
+  const rows = sec.body.split("\n").filter((l) => l.trim().startsWith("|") && !/^\|[\s:|-]+\|?$/.test(l.trim())).map(cells);
+  return { head: rows[0] || [], rows: rows.slice(1) };
+}
+
+/** 文件开头的字段（两行 --- 之间，一行一个；下一行起的“  - 值”是列表）。没有返回 null */
+export function head(text) {
+  const t = text.replace(/^﻿/, "").replace(/\r\n/g, "\n");
+  if (!t.startsWith("---\n")) return null;
+  const end = t.indexOf("\n---", 3);
+  if (end < 0) return null;
+  const out = {};
+  let last = null;
+  for (const line of t.slice(4, end).split("\n")) {
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item && last) { out[last] = [].concat(out[last] === "" ? [] : out[last], unquote(item[1])); continue; }
+    const m = line.match(/^([^\s:#][^:]*):\s*(.*)$/);
+    if (m) { last = m[1].trim(); out[last] = unquote(m[2]); }
+  }
+  return out;
+}
+const unquote = (s) => String(s).trim().replace(/^["']|["']$/g, "");
+
+/** 找档案：根目录 知识库档案.md → 01-AI协作/建库档案.md；都没有返回 null */
+export function findProfile(root) {
+  if (isFile(join(root, ROOT_PROFILE))) return { path: ROOT_PROFILE, kind: "根目录" };
+  if (isFile(join(root, OLD_PROFILE))) return { path: OLD_PROFILE, kind: "旧结构" };
+  return null;
+}
+
+/** “状态对照”格子：active=进行中；waiting=搁着 → { active: "进行中", … }（分号中英文都认） */
+export function parseStatusMap(cell) {
+  const out = {};
+  for (const part of String(cell || "").split(/[；;]/)) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() && part.slice(i + 1).trim()) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+export const formatStatusMap = (map) => Object.entries(map || {}).map(([k, v]) => `${k}=${v}`).join("；");
+
+/** “文件怎么认”格子：可以写几个，用分号隔开（旧结构的客户有的直接放、有的放在分组里） */
+export const parsePatterns = (cell) => String(cell || "").split(/[；;]/).map((p) => cleanPath(p)).filter(Boolean);
+
+/** “叫法：<类>”小节 → { sections: {现在: "当前状态"}, fields: {更新: ["last_reviewed"]}, stripDate, writable } */
+function parseNames(text, type) {
+  const out = { sections: {}, fields: {}, stripDate: false, writable: false, listed: false };
+  const t = sectionTable(text, `叫法：${type}`) || sectionTable(text, `叫法:${type}`) || sectionTable(text, `叫法: ${type}`);
+  if (!t) return out;
+  out.listed = true;
+  for (const [left, right] of t.rows) {
+    const key = String(left || "").trim();
+    const val = String(right || "").trim();
+    if (!key || !val) continue;
+    const field = key.match(/^(.+?)[（(]字段[）)]$/);
+    if (field && FIELD_KEYS.includes(field[1])) out.fields[field[1]] = val.split(/[、,，]/).map((s) => s.trim()).filter(Boolean);
+    else if (SECTION_KEYS.includes(key)) out.sections[key] = val;
+    else if (key === STRIP_DATE_KEY) out.stripDate = yes(val);
+    else if (key === WRITABLE_KEY) out.writable = yes(val);
+  }
+  return out;
+}
+
+/** 旧结构档案的“目录对应”表：层 → 实际位置（就地建图时写的） */
+function dirMap(text) {
+  const out = {};
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const i = lines.findIndex((l) => l.trim().startsWith("|") && l.includes("实际位置"));
+  if (i < 0) return out;
+  for (const line of lines.slice(i + 2)) {
+    if (!line.trim().startsWith("|")) break;
+    const [layer, where] = cells(line).map((c) => c.replace(/[[\]]/g, "").replace(/\s*[（(][^（()）]*[）)]\s*$/, "").trim());
+    if (/^\d\d-/.test(layer || "") && safeRel(cleanPath(where))) out[layer] = cleanPath(where);
+  }
+  return out;
+}
+
+/**
+ * 读对照表。返回：
+ *   profile   找到的档案（{ path, kind }）或 null
+ *   listed    档案里有没有登记过（有“位置”表或“我关注的”表）
+ *   positions 七个位置：{ 名字: { path, from: "登记" | "旧结构" | "默认" } }
+ *   classes   每一类：{ type, folder, confirm, patterns, nameFrom, statusField, statusMap, names, custom, derived }
+ *   problems  表头不对、类型不在类型库里这类问题（人话）
+ * 没有档案、档案里什么都没登记：positions 按默认（旧结构按旧结构的默认），classes 旧结构按“目录对应”推出客户和项目。
+ */
+export function readMapping(root) {
+  const profile = findProfile(root);
+  const problems = [];
+  const text = profile ? readFileSync(join(root, profile.path), "utf8").replace(/^﻿/, "") : "";
+  const old = profile?.kind === "旧结构";
+  const layers = old ? dirMap(text) : {};
+  const positions = {};
+  for (const key of POSITION_KEYS) positions[key] = { path: DEFAULT_POSITIONS[key], from: "默认" };
+  if (old) for (const [key, layer, sub] of OLD_POSITIONS) positions[key] = { path: [layers[layer] || layer, sub].filter(Boolean).join("/"), from: "旧结构" };
+  const pos = sectionTable(text, "位置");
+  if (pos) {
+    if (POSITION_HEAD.some((h, i) => pos.head[i] !== h)) problems.push(`“位置”的表头要一字不改：${POSITION_HEAD.join(" | ")}（现在是：${pos.head.join(" | ") || "空的"}）`);
+    else for (const [what, where] of pos.rows) {
+      const p = cleanPath(where);
+      if (!what || !p) continue;
+      if (!POSITION_KEYS.includes(what)) { problems.push(`“位置”表里的“${what}”不认识，只认这七个：${POSITION_KEYS.join("、")}`); continue; }
+      if (isAbs(where) || !safeRel(p)) { problems.push(`“位置”表里“${what}”要写知识库里面的文件夹（现在是 ${where}）`); continue; }
+      positions[what] = { path: p, from: "登记" };
+    }
+  }
+  const classes = [];
+  const focus = sectionTable(text, "我关注的");
+  if (focus) {
+    if (FOCUS_HEAD.slice(0, 3).some((h, i) => focus.head[i] !== h) || focus.head.slice(3).some((h, i) => h !== FOCUS_HEAD[i + 3])) {
+      problems.push(`“我关注的”的表头要一字不改：${FOCUS_HEAD.join(" | ")}（后四列可以不写；现在是：${focus.head.join(" | ") || "空的"}）`);
+    } else for (const row of focus.rows) {
+      const [type, rawFolder, confirm, match, nameFrom, statusField, statusMap] = row.map((c) => String(c || "").trim());
+      const folder = cleanPath(rawFolder);
+      if (!type && !folder) continue;
+      if (!TYPE_LIBRARY[type]) { problems.push(`“我关注的”里的“${type}”不在类型库里（只有：${TYPE_NAMES.join("、")}）；类型库没有的记进“候选类型”`); continue; }
+      if (isAbs(rawFolder) || !safeRel(folder)) { problems.push(`“${type}”的文件夹要写知识库里面的（现在是 ${rawFolder || "空的"}）`); continue; }
+      if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
+      const map = parseStatusMap(statusMap);
+      for (const [k, v] of Object.entries(map)) if (!TYPE_LIBRARY[type].includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：${type}没有“${v}”这种状态（只有：${TYPE_LIBRARY[type].join("、")}）`);
+      const names = parseNames(text, type);
+      classes.push({
+        type, folder, confirm: confirm || "待确认", patterns: parsePatterns(match), nameFrom: nameFrom || "", statusField: statusField || DEFAULT_STATUS_FIELD,
+        statusMap: map, names, custom: Boolean(match || nameFrom || statusField || statusMap || names.listed), derived: false,
+      });
+    }
+  } else if (old) {
+    // 约定 9.1：旧结构没有“我关注的”表时，按“目录对应”推出客户和项目，标待确认
+    for (const [type, layer] of [["项目", "06-项目"], ["客户", "04-客户"]]) {
+      classes.push({ type, folder: layers[layer] || layer, confirm: "待确认", ...OLD_CLASS[type], names: structuredClone(OLD_CLASS[type].names), statusMap: { ...OLD_CLASS[type].statusMap }, custom: false, derived: true });
+    }
+  }
+  return { profile, listed: Boolean(pos || focus), old, layers, positions, classes, problems };
+}
+
+/** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */
+const names = (sections) => ({ sections, fields: {}, stripDate: false, writable: false, listed: true });
+export const OLD_CLASS = {
+  项目: {
+    patterns: ["*.md", "*/README.md"], nameFrom: "", statusField: "状态",
+    statusMap: { 进行中: "进行中", 等待: "搁着", 暂停: "搁着", 完成: "已结束" },
+    names: names({ 现在: "当前状态", 下一步: "下一步", 往来记录: "往来记录", 来源: "来源" }),
+  },
+  客户: {
+    patterns: ["*.md", "*/*.md"], nameFrom: "", statusField: "阶段",
+    statusMap: {
+      新线索: "在谈", 需求确认: "在谈", 方案中: "在谈", 报价中: "在谈", 待签约: "在谈",
+      交付中: "合作中", 售后: "合作中", 待复购: "合作中", 合作中: "合作中", 维护中: "合作中", 暂停: "沉默", 流失: "沉默",
+    },
+    names: names({ 现在: "当前判断与下一步", 往来记录: "往来记录", 来源: "来源" }),
+  },
+};
+
+/** 按“文件怎么认”在文件夹里找文件：* 代表任意一段名字，一段一层。返回相对知识库根目录的路径 */
+export function matchFiles(root, folder, patterns) {
+  const pats = patterns && patterns.length ? patterns : DEFAULT_PATTERNS;
+  const found = new Set();
+  const toRe = (seg) => new RegExp(`^${seg.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
+  const walk = (dirRel, segs) => {
+    let entries = [];
+    try { entries = readdirSync(join(root, dirRel), { withFileTypes: true }); } catch { return; }
+    const re = toRe(segs[0]);
+    for (const e of entries) {
+      if (e.name.startsWith(".") || SKIP.has(e.name) || !re.test(e.name)) continue;
+      const rel = `${dirRel}/${e.name}`;
+      if (segs.length === 1) { if (e.isFile() && /\.md$/i.test(e.name)) found.add(rel); } else if (e.isDirectory()) walk(rel, segs.slice(1));
+    }
+  };
+  for (const p of pats) walk(folder, p.split("/").filter(Boolean));
+  return [...found].sort();
+}
+
+/** 名称怎么取（约定 9.3、9.4）：上一级文件夹名 / 文件名（可去掉某个前缀）/ 默认（开头的“名称”，没有取文件名；README 取文件夹名） */
+export function objectName(rel, fm, cls) {
+  const parts = rel.split("/");
+  const file = parts[parts.length - 1].replace(/\.md$/i, "");
+  const parent = parts.length > 1 ? parts[parts.length - 2] : "";
+  const rule = cls.nameFrom || "";
+  let name;
+  if (rule.includes("上一级文件夹")) name = parent;
+  else if (rule.includes("文件名")) name = file;
+  else name = (typeof fm?.["名称"] === "string" && fm["名称"]) || (/^readme$/i.test(file) ? parent : file);
+  const strip = rule.match(/去掉[“"「']?(.+?)[”"」']?$/);
+  if (strip && name.startsWith(strip[1])) name = name.slice(strip[1].length);
+  if (cls.names?.stripDate) name = name.replace(/^\d{4}-?\d{2}-?\d{2}[-_ ]?/, "") || name;
+  return name;
+}
+
+/** 状态：用户自己的值按“状态对照”对到类型库；对不上的归“未归类”，没有这个字段的是“没标” */
+export function objectStatus(fm, cls) {
+  const raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
+  if (raw === undefined || raw === "" || Array.isArray(raw)) return { raw: null, status: NO_STATUS };
+  const allowed = TYPE_LIBRARY[cls.type] || [];
+  const std = cls.statusMap?.[raw] || (allowed.includes(raw) ? raw : null);
+  return { raw, status: std || UNSORTED };
+}
+
+/** 只读文件开头那一小块（不通读）：最多 limit 个字节 */
+export function readHead(abs, limit = 6000) {
+  try { return readFileSync(abs, "utf8").slice(0, limit); } catch { return ""; }
+}
+
+/**
+ * 一类对象的清单：[{ rel, name, raw, status }]。开头写了“类型”、又不是这一类的不算（旧结构项目层里的近期要事、往来记录这些）；
+ * README、索引不算；登记的往来记录文件夹里的不算。
+ */
+export function listObjects(root, cls, { logDir = null } = {}) {
+  const out = [];
+  const seen = new Set();
+  const pats = cls.patterns && cls.patterns.length ? cls.patterns : DEFAULT_PATTERNS;
+  for (const pat of pats) {
+    // 最后一段写死了文件名的（*/README.md、*/*/项目总览.md）照认；用 * 认的，README、索引这类不算对象
+    const literal = !pat.split("/").pop().includes("*");
+    for (const rel of matchFiles(root, cls.folder, [pat])) {
+      if (seen.has(rel)) continue;
+      if (!literal && NOT_OBJECT.test(rel.split("/").pop())) continue;
+      if (logDir && rel.startsWith(`${logDir}/`)) continue;
+      const fm = head(readHead(join(root, rel)));
+      const t = fm && typeof fm["类型"] === "string" ? fm["类型"] : "";
+      if (t && t !== cls.type && TYPE_ALIAS[t.toLowerCase()] !== cls.type) continue;
+      seen.add(rel);
+      out.push({ rel, name: objectName(rel, fm, cls), ...objectStatus(fm, cls) });
+    }
+  }
+  return out.sort((x, y) => x.rel.localeCompare(y.rel));
+}
+/** 用户自己的“类型”值（英文的）当成哪一类 */
+const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };
+
+/** 相对路径 rel 属于哪一类登记的对象（按“文件怎么认”对得上才算）；不属于返回 null */
+export function classOf(root, mapping, rel) {
+  const r = cleanPath(rel);
+  for (const cls of mapping.classes) {
+    if (r !== cls.folder && !r.startsWith(`${cls.folder}/`)) continue;
+    if (matchFiles(root, cls.folder, cls.patterns).includes(r)) return cls;
+  }
+  return null;
+}
+
+/** 这一类允许不允许往原文件里写（约定 9.5）：标了“可写”，而且四个小节的叫法都对上了 */
+export function writable(cls) {
+  return Boolean(cls?.names?.writable) && SECTION_KEYS.every((k) => cls.names.sections[k]);
+}
+
+/** 写不进原文件时，往来记到哪份文件（约定 9.5）：<往来记录文件夹>/<类型>-<名称>.md */
+export function logFileFor(mapping, cls, name) {
+  return `${mapping.positions[LOG_KEY].path}/${cls.type}-${String(name).replace(/[\\/:*?"<>|]/g, "-")}.md`;
+}
+
+/** 位置在不在（文件或文件夹） */
+export const positionExists = (root, p) => existsSync(join(root, p));

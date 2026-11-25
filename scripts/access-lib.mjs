@@ -217,13 +217,28 @@ export function buildBlock(kbPath, eol = "\n") {
   ].join(eol);
 }
 
+/**
+ * 提示词版（mine-skill.mjs 的 buildPrompt，不用安装脚本、让 AI 当场做）里全局规则那一段：
+ * 同一对标记、同一行路径写法，安装脚本以后认得出、能更新、能卸干净。只有三行和上面不一样。
+ */
+const PROMPT_BLOCK_SWAPS = [
+  ["用 `boss-kb`（老板知识库）Skill", "用“我的知识库”（`my-kb`）Skill"],
+  ["拿不准就放 `00-收件箱`", "拿不准就放收件箱"],
+  ["两行标记之间由老板知识库（boss-kb）的安装脚本整段维护，重新安装会整段替换；我自己的规矩写在标记外面。知识库搬家后重新运行安装脚本。", "两行标记之间是一整段：以后用老板知识库（boss-kb）的安装脚本装，会整段替换；我自己的规矩写在标记外面。知识库搬家后改上面那一行的路径。"],
+];
+export function buildPromptBlock(kbPath = "<完整路径>", eol = "\n") {
+  return PROMPT_BLOCK_SWAPS.reduce((text, [from, to]) => { if (!text.includes(from)) throw new Error(`全局规则那一段改过了，提示词版要跟着改：${from}`); return text.replace(from, to); }, buildBlock(kbPath, eol));
+}
+
 /** 以前版本写的标准行（原文）：boss-kb-access 的两行，和 2026-10-12 版的“写”那一行。换成新版时它们不算“老板自己加的话”。 */
 const LEGACY_STANDARD_LINES = new Set([
   "- 写：先列出要写什么、写到哪，我说“确认”再写；只追加，不覆盖、不删除；拿不准就放 `00-收件箱`。写不进去，就把要写的内容贴在对话里，我带回知识库整理。",
   "- 在任何项目里，我提到“知识库”“我的资料”“我以前怎么说的”“记到知识库 / 沉淀一下”时，用 `boss-kb-access`（知识库读写）Skill，直接用上面这个知识库，不用再问是哪个。",
   "- 两行标记之间由“知识库读写”安装脚本整段维护，重新安装会整段替换；我自己的规矩写在标记外面。知识库搬家后重新运行安装脚本。",
 ]);
-export const isLegacyStandardLine = (line) => LEGACY_STANDARD_LINES.has(line);
+/** 提示词版那三行也是标准行：安装脚本换成自己的那段时，不算“老板自己加的话” */
+const PROMPT_STANDARD_LINES = new Set(buildPromptBlock("x").split("\n").filter((l) => !buildBlock("x").split("\n").includes(l)));
+export const isLegacyStandardLine = (line) => LEGACY_STANDARD_LINES.has(line) || PROMPT_STANDARD_LINES.has(line);
 
 const MARKS = [
   { start: BLOCK_START, end: BLOCK_END, legacy: false },

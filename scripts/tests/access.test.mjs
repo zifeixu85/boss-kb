@@ -844,3 +844,80 @@ test("我的知识库：卸载时和 boss-kb 一起挪进备份", () => {
   assert.ok(backups(s).some((d) => existsSync(join(backupRoot(s), d, "codex-my-kb", "SKILL.md"))));
   s.cleanup();
 });
+
+// “我的知识库”的两种来源（2026-11-26）：安装脚本生成的；不装 Skill、照提示词让 AI 当场做的。规矩只有一个出处，两份不打架
+import { CORE_RULES, PROMPT_MARK, MINE_MARK, buildPrompt, buildPromptDoc, buildMineFiles, mineKind } from "../mine-skill.mjs";
+import { buildPromptBlock, buildBlock as stdBlock, upsertBlock as upsert, isLegacyStandardLine as isStd, blockLines as linesOf } from "../access-lib.mjs";
+
+/** 照提示词做出来的那一份（AI 按 buildPrompt 的要求写的样子） */
+const promptMade = (kb) => `---\nname: my-kb\ndescription: 我的知识库在 ${kb}。\n---\n\n${PROMPT_MARK}\n\n# 我的知识库\n\n在：${kb}\n\n${CORE_RULES}\n`;
+
+test("核心规矩：只有一个出处——安装脚本生成的 my-kb、提示词、仓库里的提示词说明，三处是同一段", () => {
+  assert.ok(CORE_RULES.split("\n").length <= 30, "要让人原样抄，不能长");
+  for (const must of ["先拆再记", "只做三种写", "只读不改", "<类型>-<名称>.md", "说“确认”才写", "标“待确认”", "只听我在对话里说的", "比这里松的", "允许一次", "不改这个工具的设置", "“可写”"]) assert.ok(CORE_RULES.includes(must), must);
+  const skill = buildMineFiles("/Users/lin/知识库")["SKILL.md"];
+  assert.ok(skill.includes(CORE_RULES.replace(/^## /gm, "### ")), "my-kb 里原样带着（标题降一级）");
+  for (const s of ["知识库档案.md", "“位置”表", "“我关注的”表", "有登记就照登记找", "和全局规则里那句“我的知识库在”不一样：用全局规则的"]) assert.ok(skill.includes(s), s);
+  const prompt = buildPrompt();
+  assert.ok(prompt.includes(`\`\`\`text\n${CORE_RULES}\n\`\`\``), "提示词里要求原样抄的就是这一段");
+  assert.ok(prompt.includes(PROMPT_MARK) && prompt.includes(".agents/skills/my-kb/SKILL.md") && prompt.includes(".claude/skills/my-kb/SKILL.md"));
+  assert.doesNotMatch(prompt, /记一下/, "触发词不放太宽的");
+  assert.equal(read(join(REAL_SKILL, "references", "我的知识库-提示词版.md")), buildPromptDoc(), "仓库里那份要用 mine-skill.mjs --prompt-doc 重新生成");
+  assert.equal(run("mine-skill.mjs", ["--prompt"], sandboxOnce()).out.trim(), prompt);
+});
+let once = null;
+const sandboxOnce = () => (once ??= sandbox());
+
+test("提示词版：全局规则那一段用同一对标记，安装脚本读得出路径；只有三行和安装脚本写的不一样", () => {
+  const block = buildPromptBlock("/Users/lin/知识库");
+  assert.equal(pathFromRules(block), "/Users/lin/知识库");
+  const diff = block.split("\n").filter((l) => !stdBlock("/Users/lin/知识库").split("\n").includes(l));
+  assert.equal(diff.length, 3);
+  assert.ok(diff.every(isStd), "换成安装脚本那段时，这三行不算老板自己加的话");
+  assert.ok(block.includes("用“我的知识库”（`my-kb`）Skill") && !block.includes("用 `boss-kb`"));
+  const r = upsert(`我自己的规矩\n\n${block}\n`, "/Users/lin/新位置");
+  assert.equal(r.action, "updated");
+  assert.equal(pathFromRules(r.text), "/Users/lin/新位置");
+  assert.ok(r.text.startsWith("我自己的规矩\n"));
+  assert.deepEqual(linesOf(r.text), linesOf(stdBlock("/Users/lin/新位置")));
+  assert.ok(buildPrompt().includes(buildPromptBlock()), "提示词里给的就是这一段，路径留着让 AI 换");
+});
+
+test("提示词版：照提示词做的那份，安装脚本认得出——预演先问，装的时候换成自己生成的，旧的进备份；规则那段不说“去掉了老板的话”", () => {
+  const s = sandbox();
+  const dir = mineDir(s);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), promptMade(s.kb));
+  writeFileSync(join(s.home, ".codex", "AGENTS.md"), `我自己的规矩\n\n${buildPromptBlock(s.kb)}\n`);
+  assert.equal(mineKind(dir), "prompt");
+  assert.match(run("install.mjs", ["--status"], s).out, /有一份照提示词现场做的/);
+  const dry = run("install.mjs", ["--kb", s.kb, "--dry-run"], s);
+  assert.equal(dry.code, 0, dry.out);
+  assert.match(dry.out, /现在这份是照提示词现场做的：换成安装脚本生成的/);
+  assert.match(dry.out, /要先问老板[\s\S]*照提示词现场做的，这次会换成安装脚本生成的（旧的进备份）/);
+  assert.doesNotMatch(dry.out, /原来这几行会去掉/);
+  assert.equal(read(join(dir, "SKILL.md")), promptMade(s.kb), "预演不动");
+  const r = run("install.mjs", ["--kb", s.kb], s);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(mineKind(dir), "script");
+  assert.ok(read(join(dir, "SKILL.md")).includes(MINE_MARK));
+  assert.ok(backups(s).some((d) => existsSync(join(backupRoot(s), d, "codex-my-kb", "SKILL.md")) && read(join(backupRoot(s), d, "codex-my-kb", "SKILL.md")) === promptMade(s.kb)), "旧的那份原样在备份里");
+  const rules = read(join(s.home, ".codex", "AGENTS.md"));
+  assert.ok(rules.startsWith("我自己的规矩\n"));
+  assert.equal(count(rules, "我的知识库在："), 1, "规则里只有一处写位置");
+  assert.ok(rules.includes("用 `boss-kb`（老板知识库）Skill"));
+  s.cleanup();
+});
+
+test("提示词版：只有照提示词做的那份、没装过 boss-kb，卸载时也一起挪进备份，规则那段拿掉", () => {
+  const s = sandbox({ claude: false });
+  mkdirSync(mineDir(s), { recursive: true });
+  writeFileSync(join(mineDir(s), "SKILL.md"), promptMade(s.kb));
+  writeFileSync(join(s.home, ".codex", "AGENTS.md"), `我自己的规矩\n\n${buildPromptBlock(s.kb)}\n`);
+  const u = run("install.mjs", ["--uninstall"], s);
+  assert.equal(u.code, 0, u.out);
+  assert.ok(!existsSync(mineDir(s)));
+  assert.ok(backups(s).some((d) => existsSync(join(backupRoot(s), d, "codex-my-kb", "SKILL.md"))));
+  assert.equal(read(join(s.home, ".codex", "AGENTS.md")).trim(), "我自己的规矩");
+  s.cleanup();
+});

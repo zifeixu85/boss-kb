@@ -12,7 +12,7 @@ import {
   SKILL_NAME, OLD_SKILL_NAME, V1_FILE, locations, normalizeInputPath, detectKb, findKbUp, upsertBlock, removeBlock, pathFromRules, blockLines,
   hasLegacyBlock, isLegacyStandardLine, cloudHints, isDir, isFile, isLink, readRuleText, writeTextAtomic, realish, isMainModule, stamp,
 } from "./access-lib.mjs";
-import { MINE_NAME, MINE_FILES, buildMineFiles, isMine, sameMine } from "./mine-skill.mjs";
+import { MINE_NAME, MINE_FILES, buildMineFiles, isMine, mineKind, sameMine } from "./mine-skill.mjs";
 
 const SKILL_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HELP = `用法（路径写完整、加英文双引号；Windows 上别用 ~）：
@@ -190,6 +190,7 @@ function mineAction(tool, target, kb, seen) {
   if (!existsSync(target)) return { ...base, state: "new", say: `生成“我的知识库”Skill：写明知识库在哪、先读 AGENTS.md、怎么按规矩读写，电脑上别的 AI 也看得懂：${target}` };
   if (!isDir(target) || !isMine(target)) return { ...base, state: "blocked", say: `${target} 已经有一个同名的、不是安装脚本生成的东西，不动它` };
   if (sameMine(target, files)) return { ...base, state: "same", say: `${who}已经是最新的：${target}` };
+  if (mineKind(target) === "prompt") return { ...base, state: "update", fromPrompt: true, say: `${who}现在这份是照提示词现场做的：换成安装脚本生成的（规矩是同一段，多了搬家、卸载的照应；旧的先复制进备份）：${target}` };
   return { ...base, state: "update", say: `更新${who}（换成现在这个知识库；旧的先复制进备份）：${target}` };
 }
 
@@ -265,6 +266,7 @@ export function planInstall(opts, cwd = process.cwd()) {
     actions.push(...oldNameActions(loc, tool, oldSeen, notes));
     const mine = mineAction(tool, loc[tool].mineDir, kb, mineSeen);
     actions.push(mine);
+    if (mine.fromPrompt) asks.push(`${mine.target} 里的“我的知识库”是照提示词现场做的，这次会换成安装脚本生成的（旧的进备份）。里面要是有老板自己加的话，先问一句要不要留。`);
     if (mine.state === "blocked") asks.push(`${mine.target} 已经有一个同名的（不是老板知识库安装脚本生成的），这次不写“我的知识库”Skill。先问老板这是什么；挪开以后再运行一次。全局规则那一段照常写。`);
     for (const file of loc[tool].ruleFiles) {
       // 两份规则文件链到同一个真实文件（比如 CLAUDE.md 链到 AGENTS.md）：只改一次
@@ -484,7 +486,7 @@ export function status() {
   for (const [tool, dir, files] of rows) {
     lines.push(`- ${LABEL[tool]}：Skill ${isFile(join(dir, "SKILL.md")) ? `已装（${dir}）` : "没装"}`);
     const mineDir = loc[tool].mineDir;
-    lines.push(`  “我的知识库”（${MINE_NAME}）：${isMine(mineDir) ? `已生成（${mineDir}）` : isDir(mineDir) ? `有一个同名的、不是安装脚本生成的（${mineDir}），没动` : "还没生成：运行安装（--kb）会生成"}`);
+    lines.push(`  “我的知识库”（${MINE_NAME}）：${mineKind(mineDir) === "prompt" ? `有一份照提示词现场做的（${mineDir}）；运行安装（--kb）会问过以后换成安装脚本生成的` : isMine(mineDir) ? `已生成（${mineDir}）` : isDir(mineDir) ? `有一个同名的、不是安装脚本生成的（${mineDir}），没动` : "还没生成：运行安装（--kb）会生成"}`);
     for (const f of files) {
       if (!isFile(f)) { if (f !== loc.codex.overrideFile) lines.push(`  全局规则：还没有这个文件（${f}）`); continue; }
       let text;

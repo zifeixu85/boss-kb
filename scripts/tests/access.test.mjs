@@ -975,3 +975,25 @@ test("装好以后的试法是一句大白话，不用教老板输入 $ 再选",
   for (const t of ["boss-kb.zip", "不要在安装这一步替老板补写 `AGENTS.md`", "还没有地图（待升级检查）"]) assert.ok(doc.includes(t), t);
   s.cleanup();
 });
+
+test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，不生成“我的知识库”、不碰全局规则；建完库再跑 --kb 才记下", () => {
+  const s = sandbox();
+  try {
+    const pre = run("install.mjs", ["--skill-only", "--dry-run"], s);
+    assert.equal(pre.code, 0, pre.out);
+    assert.ok(!existsSync(codexSkill(s)), "预演不装");
+    const r = run("install.mjs", ["--skill-only"], s);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(existsSync(join(codexSkill(s), "SKILL.md")) && existsSync(join(claudeSkill(s), "SKILL.md")));
+    assert.ok(!existsSync(join(s.home, ".agents", "skills", "my-kb")) && !existsSync(join(s.home, ".claude", "skills", "my-kb")), "不生成我的知识库");
+    assert.ok(!existsSync(join(s.home, ".codex", "AGENTS.md")) && !existsSync(join(s.home, ".claude", "CLAUDE.md")), "不写全局规则");
+    assert.match(r.out, /说“帮我建知识库”/);
+    assert.doesNotMatch(r.out, /新建一个空文件夹/);
+    assert.match(run("install.mjs", ["--skill-only", "--kb", s.kb], s).out, /不和 --kb/);
+    // 建完库，用装好的那份跑 --kb：这时才生成我的知识库、写规则
+    const after = run("install.mjs", ["--kb", s.kb], s, { dir: join(codexSkill(s), "scripts") });
+    assert.equal(after.code, 0, after.out);
+    assert.ok(existsSync(join(s.home, ".agents", "skills", "my-kb", "SKILL.md")));
+    assert.match(read(join(s.home, ".codex", "AGENTS.md")), /boss-kb 老板知识库 开始/);
+  } finally { s.cleanup(); }
+});

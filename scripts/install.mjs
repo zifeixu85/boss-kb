@@ -18,6 +18,7 @@ const SKILL_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HELP = `用法（路径写完整、加英文双引号；Windows 上别用 ~）：
   node install.mjs --kb "<知识库文件夹>"            安装或更新老板知识库（boss-kb），生成“我的知识库”Skill（my-kb），并在全局规则里记下知识库在哪（Codex 一定装；电脑上有 Claude Code 也装）
   node install.mjs --kb "<知识库文件夹>" --dry-run  只预演，什么都不改
+  node install.mjs --skill-only [--dry-run]          还没有知识库的人第一次装：只把 boss-kb 放到所有项目都能用的位置；不记知识库在哪、不生成“我的知识库”（建完库再跑带 --kb 的那条）
   node install.mjs --status                          看看现在装没装、规则里记的是哪个知识库
   node install.mjs --uninstall [--dry-run]           卸载：拿掉规则里那一段（旧版 boss-kb-access 写的也拿掉），boss-kb 和“我的知识库”两个 Skill 文件夹挪进备份（用下载来的 boss-kb 文件夹里的这份运行）
 不写 --kb：当前文件夹在知识库里就用这个知识库，不在就用全局规则里记过的。
@@ -29,7 +30,7 @@ const HELP = `用法（路径写完整、加英文双引号；Windows 上别用 
 export class Refusal extends Error {}
 
 export function parseArgs(argv) {
-  const opts = { kb: null, dryRun: false, uninstall: false, status: false, force: false, for: "auto", help: false };
+  const opts = { kb: null, dryRun: false, uninstall: false, status: false, force: false, skillOnly: false, for: "auto", help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--kb") opts.kb = argv[++i];
@@ -40,11 +41,13 @@ export function parseArgs(argv) {
     else if (a === "--uninstall") opts.uninstall = true;
     else if (a === "--status") opts.status = true;
     else if (a === "--force") opts.force = true;
+    else if (a === "--skill-only") opts.skillOnly = true;
     else if (a === "-h" || a === "--help") opts.help = true;
     else if (!opts.kb && !a.startsWith("--")) opts.kb = a;
     else throw new Refusal(`看不懂这个参数：${a}\n\n${HELP}`);
   }
   if (!["auto", "codex", "claude", "both"].includes(opts.for)) throw new Refusal(`--for 只能是 auto、codex、claude、both，收到的是：${opts.for}`);
+  if (opts.skillOnly && (opts.kb || opts.force || opts.uninstall)) throw new Refusal("--skill-only 只装技能，不和 --kb、--force、--uninstall 一起用：建完库以后再跑 --kb 那一条。");
   return opts;
 }
 
@@ -296,6 +299,35 @@ export function planInstall(opts, cwd = process.cwd()) {
   return { loc, kb, notes, asks: [...new Set(asks)], actions };
 }
 
+/**
+ * 只装技能（还没有知识库的新用户第一次装）：把 boss-kb 放到 Codex（和 Claude Code）所有项目都能用的位置，
+ * 旧位置的同名副本、旧版“知识库读写”照常挪进备份；不生成“我的知识库”（my-kb），不碰全局规则。
+ * 建完库以后，再跑 --kb "<知识库>"，那时才生成 my-kb、在全局规则里记下知识库在哪。
+ */
+export function planSkillOnly(opts) {
+  const loc = locations();
+  const tools = pickTools(loc, opts.for);
+  const actions = [];
+  const asks = [];
+  const notes = [];
+  const seen = new Map();
+  const oldSeen = new Set();
+  for (const tool of tools) {
+    const skill = skillAction(tool, loc[tool].skillDir, seen);
+    actions.push(skill);
+    if (skill.state === "blocked") asks.push(`${skill.target} 是一个文件、不是文件夹，boss-kb 装不进去。先问这是什么，挪开以后再运行。`);
+    if (tool === "codex" && hasStrayCopy(loc.codex)) {
+      actions.push({ kind: "old", tool, target: loc.codex.legacySkillDir, state: "move", backupName: backupName(tool, loc.codex.legacySkillDir), say: `旧位置也有一份同名 Skill，会出现两个“老板知识库”，挪进备份：${loc.codex.legacySkillDir}` });
+      asks.push(`旧位置（${loc.codex.legacySkillDir}）有一份同名 Skill，要挪进备份。那份可能是他自己或帮他装的人放的，问一句再动。`);
+    }
+    actions.push(...oldNameActions(loc, tool, oldSeen, notes));
+  }
+  const ruled = currentRulePath(loc, tools);
+  if (ruled) notes.push(`全局规则里已经记着一个知识库：${ruled}。这次只装技能，不动它；要换成新建的知识库，建好以后跑 --kb 那一条，预演会先问。`);
+  if (tools.length === 1 && opts.for === "auto") notes.push("没找到 Claude Code 的设置文件夹（~/.claude），只给 Codex 装。以后装了 Claude Code，再运行一次就行。");
+  return { loc, kb: null, skillOnly: true, notes, asks: [...new Set(asks)], actions };
+}
+
 /** 旧位置有一份真的副本（不是链接、不是正在运行的这份、也不是新位置链过去的那份）。 */
 function hasStrayCopy(codex) {
   const old = codex.legacySkillDir;
@@ -530,6 +562,10 @@ function report(plan, dryRun) {
 
 function nextSteps(plan) {
   const skill = plan.actions.find((a) => a.kind === "skill");
+  if (plan.skillOnly) return `（给 AI：这一步没有知识库，不要替他建文件夹，也不要提议先指一个文件夹；把下面这段原样念给他。）
+
+装好了，你电脑上所有项目都能用。
+下一步（要你自己点）：把 Codex（或 Claude Code）完全退出再打开，新开一个对话，说“帮我建知识库”。我会先问你几件事、读一下你已有的资料，你说“确认”以后才建；建好时我会顺手把知识库的位置记下来，以后在别的项目里也找得到。`;
   const firstRule = plan.actions.find((a) => a.kind === "rule");
   const from = firstRule?.tool === "claude" ? "Claude Code 全局规则" : "Codex 全局规则";
   const codex = plan.actions.some((a) => a.tool === "codex");
@@ -559,7 +595,7 @@ export function main(argv, cwd = process.cwd()) {
   const opts = parseArgs(argv);
   if (opts.help) { console.log(HELP); return 0; }
   if (opts.status) { console.log(status()); return 0; }
-  const plan = opts.uninstall ? planUninstall() : planInstall(opts, cwd);
+  const plan = opts.uninstall ? planUninstall() : opts.skillOnly ? planSkillOnly(opts) : planInstall(opts, cwd);
   if (opts.uninstall && !plan.actions.length) {
     console.log(["没找到装好的老板知识库（boss-kb），全局规则里也没有那一段，不用卸。", ...plan.notes.map((n) => `提醒：${n}`)].join("\n"));
     return 0;

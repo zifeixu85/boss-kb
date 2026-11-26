@@ -24,15 +24,20 @@ export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
   --name 王总              老板的称呼
   --shop 示例小店          店名或品牌
   --date 2026-10-20        建库日期（默认今天）
+  --how 梳理               新结构怎么建：梳理（默认：先读老板已有的资料，他确认了再搭）、采访（没有现成资料，一问一答）、空（只搭架子）
+  --focus "客户,产品"      新结构：梳理后老板确认的“我关注的”几类，逗号隔开。项目总有；客户、产品写了才建；
+                           类型库里的别的类（作品、渠道、门店、伙伴、主题、案例）和老板自己的一类从 11- 起建文件夹。
+                           自己的一类要写状态对照：学员|11-学员|报名=未开始；在读=进行中；结业=已结束（不写 --focus 就是项目、客户、产品）
+  以下几项只给以前的九层骨架用；带了任一个就不建新结构（见 references/旧结构.md）：
   --map "04-客户=客户资料,02-关于我=我自己"
-                           就地建图：固定层对应老板已有的文件夹（多个用逗号隔开）
+                           （旧骨架）就地建图：固定层对应老板已有的文件夹（多个用逗号隔开）
   --readonly "报价,笔记"   老板原有、只读的文件夹：不放 README、不对应层（也算就地建图）
   --exclude "日记,私人"    老板说别看的文件夹：AI 不打开、不列文件名，不进原件清单；同时写进根目录 .ignore（也算就地建图）
-  --update-agents          已有 AGENTS.md / CLAUDE.md 时，在末尾追加（先征得老板同意）；建库档案写着“入口: 暂缓”的，接上后删掉这一行
-  --obsidian               老板用 Obsidian：按 Obsidian 的写法建，文件之间的链接用双链 [[路径]]，建库档案记一行“编辑器: Obsidian”
+  --update-agents          （旧骨架）已有 AGENTS.md / CLAUDE.md 时，在末尾追加（先征得老板同意）；建库档案写着“入口: 暂缓”的，接上后删掉这一行
+  --obsidian               （旧骨架）老板用 Obsidian：按 Obsidian 的写法建，文件之间的链接用双链 [[路径]]，建库档案记一行“编辑器: Obsidian”
                            （根目录已经有 .obsidian/ 的不用带，自动按这个建；已经建好的库按建库档案来）
   --v2                     按以前的九层骨架建（2026-11-26 起，空文件夹不带这些参数时默认建新结构，见 references/新结构.md）
-  --plain                  老板不用 Obsidian：根目录有 .obsidian/ 也按普通写法建，链接写 [名字](路径.md)，建库档案不记“编辑器”
+  --plain                  （旧骨架）老板不用 Obsidian：根目录有 .obsidian/ 也按普通写法建，链接写 [名字](路径.md)，建库档案不记“编辑器”
                            （和 --obsidian 只能选一个；已经按 Obsidian 写法建好的库带了会报错，什么都不写）
   --refresh-originals 日记 老板说“这些是我自己改的”之后，重新登记原件清单里这个文件夹下的文件（只能和 --date、--dry-run 一起用）
   -h, --help               显示这段说明
@@ -795,7 +800,7 @@ function parseMap(raw) {
 
 const CLI_SPEC = {
   flags: { "--dry-run": "dryRun", "--update-agents": "updateAgents", "--obsidian": "obsidian", "--plain": "plain", "--v2": "v2" },
-  values: { "--name": "name", "--shop": "shop", "--date": "date", "--map": "map", "--readonly": "readonly", "--exclude": "exclude", "--refresh-originals": "refreshOriginals" },
+  values: { "--name": "name", "--shop": "shop", "--date": "date", "--focus": "focus", "--how": "how", "--map": "map", "--readonly": "readonly", "--exclude": "exclude", "--refresh-originals": "refreshOriginals" },
 };
 /** 和 --refresh-originals 一起用不了的 */
 const NOT_WITH_REFRESH = { map: "--map", readonly: "--readonly", exclude: "--exclude", name: "--name", shop: "--shop", updateAgents: "--update-agents", obsidian: "--obsidian", plain: "--plain" };

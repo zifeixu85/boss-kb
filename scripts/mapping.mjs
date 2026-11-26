@@ -43,6 +43,24 @@ export function isNewSkeleton(root) {
 
 /** 这一类有没有生命周期（要不要把状态归到阶段） */
 export const hasPhases = (type) => Object.keys(TYPE_LIBRARY[type] || {}).length > 0;
+/**
+ * 自定义的一类（2026-11-26 A梦 定：老板实际在管的东西类型库里没有的，比如“学员”“达人”，允许自己登记一类）：
+ * 有自己的文件夹，登记进“我关注的”，状态照样归三个阶段（没有默认叫法，靠“状态对照”，直接写阶段名的也认）；
+ * 工作台用通用的列表和详情页显示。名字不能和七个位置、三个阶段重名，不带竖线、斜杠，12 个字以内。
+ */
+export const isCustomType = (type) => !Object.hasOwn(TYPE_LIBRARY, type);
+/** 工作台会当成类型库里某一类的别的叫法（和工作台同一份，2026-11-26）：这些名字不能另起自己的一类 */
+export const LIBRARY_ALIASES = { 合作方: "伙伴", 供应商: "伙伴", 合作伙伴: "伙伴", project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };
+export function customTypeProblem(type) {
+  if (!type) return "类型没写";
+  if (/[|/\\\n]/.test(type) || type.length > 12) return `“${type}”当类型名不行：12 个字以内，不带竖线和斜杠`;
+  if (POSITION_KEYS.includes(type) || PHASES.includes(type) || ["草稿", "README", "知识库档案"].includes(type)) return `“${type}”是保留的名字，不能当一类`;
+  const lib = LIBRARY_ALIASES[type.toLowerCase()];
+  if (lib) return `“${type}”在类型库里算“${lib}”：登记成${lib}（文件夹可以叫 11-${type}），不另起一类`;
+  return null;
+}
+/** 这一类要不要把状态归到阶段：类型库里有生命周期的，和自定义的一类 */
+export const classPhases = (cls) => Boolean(cls?.type) && (isCustomType(cls.type) || hasPhases(cls.type));
 /** 这一类的默认叫法 */
 export const defaultLabels = (type) => Object.keys(TYPE_LIBRARY[type] || {});
 export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
@@ -230,7 +248,9 @@ export function readMapping(root) {
       const [type, rawFolder, confirm, match, nameFrom, statusField, statusMap] = row.map((c) => String(c || "").trim());
       const folder = cleanPath(rawFolder);
       if (!type && !folder) continue;
-      if (!TYPE_LIBRARY[type]) { problems.push(`“我关注的”里的“${type}”不在类型库里（只有：${TYPE_NAMES.join("、")}）；类型库没有的记进“候选类型”`); continue; }
+      const customType = isCustomType(type);
+      const bad = customType ? customTypeProblem(type) : null;
+      if (bad) { problems.push(`“我关注的”里：${bad}`); continue; }
       if (isAbs(rawFolder) || !safeRel(folder)) { problems.push(`“${type}”的文件夹要写知识库里面的（现在是 ${rawFolder || "空的"}）`); continue; }
       if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
       const map = {};
@@ -242,7 +262,8 @@ export function readMapping(root) {
       const names = parseNames(text, type);
       classes.push({
         type, folder, confirm: confirm || "待确认", patterns: parsePatterns(match), nameFrom: nameFrom || "", statusField: statusField || DEFAULT_STATUS_FIELD,
-        statusMap: map, names, custom: Boolean(match || nameFrom || statusField || statusMap || names.listed), derived: false,
+        statusMap: map, names, // 状态对照只说叫法算哪个阶段，文件还是默认的写法：不算“老板自己的写法”（不然新建库里自己的一类、写了叫法的客户都成了只读）
+        custom: Boolean(match || nameFrom || statusField || names.listed), derived: false, customType,
       });
     }
   } else if (old) {
@@ -319,9 +340,11 @@ export function objectName(rel, fm, cls) {
 
 /** 状态：用户自己的值按“状态对照”（没写就按默认叫法）归到三个阶段之一；归不了的是“未归类”，没有这个字段的是“没标”。raw 是他自己的叫法，照原样显示 */
 export function objectStatus(fm, cls) {
-  const raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
-  if (raw === undefined || raw === "" || Array.isArray(raw)) return { raw: null, status: NO_STATUS };
-  if (!hasPhases(cls.type)) return { raw, status: raw }; // 没有生命周期的类：照原样
+  let raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
+  // Obsidian 里属性常被写成列表：只有一个值的照认，几个值的不猜
+  if (Array.isArray(raw)) raw = raw.length === 1 && typeof raw[0] === "string" ? raw[0] : undefined;
+  if (raw === undefined || raw === "") return { raw: null, status: NO_STATUS };
+  if (!classPhases(cls)) return { raw, status: raw }; // 没有生命周期的类：照原样
   const own = (o) => (o && Object.hasOwn(o, raw) ? o[raw] : null);
   const phase = own(cls.statusMap) || toPhase(cls.type, raw); // 直接写阶段名（“进行中”）的也认
   if (!PHASES.includes(phase)) return { raw, status: UNSORTED };

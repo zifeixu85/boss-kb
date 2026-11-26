@@ -92,14 +92,14 @@ test("对照表：就地建图的旧结构，客户和项目按“目录对应�
   assert.equal(m.classes.find((c) => c.type === "项目").folder, "06-项目");
 });
 
-test("对照表：表头改了、类型不在类型库里、文件夹指到外面、状态对到没有的状态，都说出来而且不采用", () => {
+test("对照表：表头改了、类型名不能用、文件夹指到外面、状态对到没有的状态，都说出来而且不采用；类型库里没有的当自定义的一类", () => {
   const root = copy("新结构");
-  write(root, "知识库档案.md", "## 位置\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | ../外面 |\n| 仓库 | 01-关于我 |\n\n## 我关注的\n\n| 类型 | 文件夹 | 确认 | 文件怎么认 | 名称取自 | 状态字段 | 状态对照 |\n|---|---|---|---|---|---|---|\n| 员工 | 03-员工 | 已确认 |  |  |  |  |\n| 项目 | /etc | 已确认 |  |  |  |  |\n| 客户 | 10-客户 | 已确认 |  |  | stage | a=成交 |\n");
+  write(root, "知识库档案.md", "## 位置\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | ../外面 |\n| 仓库 | 01-关于我 |\n\n## 我关注的\n\n| 类型 | 文件夹 | 确认 | 文件怎么认 | 名称取自 | 状态字段 | 状态对照 |\n|---|---|---|---|---|---|---|\n| 员工 | 03-员工 | 已确认 |  |  |  | 在职=进行中 |\n| 收件箱 | 00-收件箱 | 已确认 |  |  |  |  |\n| 项目 | /etc | 已确认 |  |  |  |  |\n| 客户 | 10-客户 | 已确认 |  |  | stage | a=成交 |\n");
   const m = readMapping(root);
   assert.equal(m.positions.关于我.path, "01-关于我", "指到外面的不采用，回到默认");
-  assert.deepEqual(m.classes.map((c) => c.type), ["客户"]);
+  assert.deepEqual(m.classes.map((c) => [c.type, Boolean(c.customType)]), [["员工", true], ["客户", false]], "类型库里没有的“员工”是自定义的一类");
   assert.equal(m.problems.length, 5);
-  assert.ok(m.problems.some((p) => p.includes("员工") && p.includes("类型库")));
+  assert.ok(m.problems.some((p) => p.includes("收件箱") && p.includes("保留的名字")));
   assert.ok(m.problems.some((p) => p.includes("a=成交")));
   write(root, "知识库档案.md", "## 我关注的\n\n| 类别 | 文件夹 | 确认 |\n|---|---|---|\n| 项目 | 02-项目 | 已确认 |\n");
   const bad = readMapping(root);
@@ -956,13 +956,13 @@ test("状态三个阶段：常见叫法怎么归——潜在的、在谈的算�
 
 test("新结构：建库收尾的体检结论——还没到、工作台能跑、标准版三档", () => {
   const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
-  runInitNew(root, { date: "2026-11-26", name: "林总" });
+  runInitNew(root, { date: "2026-11-26", name: "林总", how: "采访" });
   const line = () => checkCli(root, "--stage", "quick", "--brief").stdout.trim();
-  assert.match(line(), /^体检结论：还没到“工作台能跑”，差：.*关于我.*类型画像.*老板最关心.*还没有一个项目或客户/);
+  assert.match(line(), /^体检结论：还没到“工作台能跑”，差：.*关于我.*类型画像.*老板最关心.*还没有一个项目、客户或产品/);
   write(root, "01-关于我/基本情况.md", "---\n类型: 关于我\n---\n卖茶的。\n");
   write(root, "10-客户/云杉物流.md", OBJ("客户", "云杉物流", "合作中"));
   write(root, "知识库档案.md", read(root, "知识库档案.md").replace("（第 2 题后填：主类型 + 叠加）", "电商品牌：卖茶。").replace("1. （第 10 题后填）", "1. 今天该回访谁。"));
-  assert.match(line(), /^体检结论：工作台能跑，标准版还差：至少 1 个产品；至少 1 份方法或判断；采访记录里还没有原话；AGENTS\.md 里还有没填的尖括号。$/);
+  assert.match(line(), /^体检结论：工作台能跑，标准版还差：至少 1 个产品；至少 1 份方法或判断；梳理或采访记录里还没有你的原话；AGENTS\.md 里还有没填的尖括号。$/);
   write(root, "03-生意/产品与服务/团购礼盒.md", OBJ("产品", "团购礼盒", "在卖"));
   write(root, "05-方法与资料/报价/判断样本.md", "---\n类型: 判断样本\n---\n低于两万不接。\n");
   write(root, "99-原始材料/采访记录/2026-11-26-建库采访.md", `${read(root, "99-原始材料/采访记录/2026-11-26-建库采访.md")}\n问：你卖什么？\n答：卖茶，主要是企业团购。\n`);
@@ -1045,7 +1045,7 @@ test("体检结论只给新骨架、只在 --stage quick；采访记录带 BOM�
   const theirs = kb({ "知识库档案.md": "## 我关注的\n\n| 类型 | 文件夹 | 确认 |\n|---|---|---|\n| 客户 | 客户 | 已确认 |\n", "客户/张三.md": "# 张三\n" });
   assert.equal(checkKnowledgeBase(theirs, { stage: "quick" }).conclusion, undefined);
   const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
-  runInitNew(root, { date: "2026-11-26" });
+  runInitNew(root, { date: "2026-11-26", how: "采访" });
   assert.equal(checkKnowledgeBase(root, { stage: "connect" }).conclusion, undefined);
   const f = "99-原始材料/采访记录/2026-11-26-建库采访.md";
   write(root, f, `﻿${read(root, f).replace(/\n/g, "\r\n")}`);
@@ -1064,8 +1064,8 @@ test("建库：要建的位置上是同名文件、链接到库外的文件夹�
   assert.throws(() => runInitNew(b), /外面|链接/);
   assert.deepEqual(readdirSync(outside), []);
   const c = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
-  runInitNew(c, { date: "2026-11-26" });
-  runInitNew(c, { date: "2026-11-30" });
+  runInitNew(c, { date: "2026-11-26", how: "采访" });
+  runInitNew(c, { date: "2026-11-30", how: "采访" });
   assert.deepEqual(readdirSync(join(c, "99-原始材料/采访记录")), ["2026-11-26-建库采访.md"]);
 });
 
@@ -1290,4 +1290,115 @@ test("约定 11.4：核心规矩、全局规则那段、我的知识库、库外
   assert.match(block, /不提工具和流程的名字/);
   assert.match(CORE_RULES, /不提工具和流程的名字（比如“boss-kb”“库外写入流程”）/);
   assert.doesNotMatch(block, /要不要记到知识库/);
+});
+
+// ───────────── 先梳理再搭（2026-11-26 A梦 定）：架子按老板实际在管的几类搭，类型库里没有的可以自己登记一类 ─────────────
+import { parseFocus } from "../init-new.mjs";
+
+test("先梳理再搭：--focus 只建老板在管的几类——学员是自己的一类（11-学员，状态对照照登），不管客户就不建 10-客户；登记读得通，体检按这几类下结论", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  const r = runInitNew(root, { date: "2026-11-26", name: "周老师", focus: "学员|11-学员|报名=未开始；在读=进行中；结业=已结束,作品" });
+  assert.equal(r.how, "梳理");
+  assert.ok(existsSync(join(root, "11-学员/README.md")) && existsSync(join(root, "12-作品/README.md")));
+  assert.ok(!existsSync(join(root, "10-客户")) && !existsSync(join(root, "03-生意/产品与服务")), "没说管客户、产品，就不建");
+  assert.ok(!existsSync(join(root, "99-原始材料/采访记录")), "梳理建库不先放空的采访记录");
+  const m = readMapping(root);
+  assert.deepEqual(m.problems, []);
+  assert.deepEqual(m.classes.map((c) => [c.type, c.folder, Boolean(c.customType)]), [["项目", "02-项目", false], ["学员", "11-学员", true], ["作品", "12-作品", false]]);
+  const profile = read(root, "知识库档案.md");
+  assert.match(profile, /\n建库方式: 梳理进行中\n/);
+  assert.match(profile, /\| 学员 \| 11-学员 \| 已确认 \|  \|  \|  \| 报名=未开始；在读=进行中；结业=已结束 \|/);
+  assert.match(profile, /## 信息渠道\n\n\| 渠道 \| 怎么接 \| 范围 \| 上次取到 \| 多久取一次 \| 不取什么 \|/);
+  assert.match(profile, /## 报告\n\n\| 报告 \| 开关 \| 什么时候出 \|\n\|---\|---\|---\|\n\| 日报 \| 关 \|[^\n]*\n\| 周报 \| 开 \|/);
+  const agents = read(root, "AGENTS.md");
+  assert.match(agents, /\| 11-学员 \| 学员，一个一份文件/);
+  assert.ok(agents.includes("学员：在 `11-学员`") && agents.includes("报名算未开始；在读算进行中；结业算已结束"));
+  assert.doesNotMatch(agents, /10-客户/);
+  assert.match(read(root, "index.md"), /## 学员\n/);
+  write(root, "11-学员/小米.md", OBJ("学员", "小米", "在读"));
+  write(root, "11-学员/阿青.md", OBJ("学员", "阿青", "休学"));
+  const cls = readMapping(root).classes.find((c) => c.type === "学员");
+  assert.deepEqual(listObjects(root, cls).map((o) => `${o.name}:${o.status}`), ["小米:进行中", "阿青:未归类"]);
+  const w = checkKnowledgeBase(root).warnings;
+  assert.ok(w.some((x) => x.startsWith("学员有 1 个的状态对不上（休学）")), w.join("\n"));
+  const c = checkKnowledgeBase(root, { stage: "quick" }).conclusion;
+  assert.doesNotMatch(c, /还没有一个/, "有一个学员就算有了对象");
+  assert.doesNotMatch(c, /产品/, "不管产品的不要求产品");
+  assert.ok(report(plan(root)).startsWith("结论：都对得上，不用改什么。"), report(plan(root)));
+});
+
+test("先梳理再搭：--focus 写错的都说清楚——自己的一类没写状态对照、状态对到没有的阶段、项目换文件夹、占了固定层、重名、保留的名字", () => {
+  assert.throws(() => parseFocus("学员"), /自己的一类.*要写它有哪几种状态/);
+  assert.throws(() => parseFocus("学员|11-学员|在读=学习中"), /右边要写三个阶段之一/);
+  assert.throws(() => parseFocus("项目|06-项目"), /项目固定放在 02-项目/);
+  assert.throws(() => parseFocus("作品|05-方法与资料"), /不能用/);
+  assert.throws(() => parseFocus("作品,作品"), /写了两次/);
+  assert.throws(() => parseFocus("收件箱|11-收件箱|有=进行中"), /保留的名字/);
+  assert.throws(() => parseFocus("达人|达人库|合作=进行中"), /从 11- 起编号/);
+  assert.throws(() => parseFocus("供应商|11-供应商|在合作=进行中"), /在类型库里算“伙伴”：登记成伙伴/);
+  assert.equal(parseFocus("伙伴|11-供应商").at(-1).folder, "11-供应商", "老板叫供应商的，登记成伙伴，文件夹用他的叫法");
+  assert.deepEqual(parseFocus("客户|10-客户|报价中=未开始；成交=进行中").map((c) => [c.type, c.folder, c.statusMap]), [["项目", "02-项目", {}], ["客户", "10-客户", { 报价中: "未开始", 成交: "进行中" }]]);
+  assert.equal(parseFocus(undefined), null, "不写就是默认的项目、客户、产品");
+});
+
+test("只搭空架子（--how 空）：不放采访记录，档案写“空库”，下一步说先问资料在哪", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(root, { date: "2026-11-26", how: "空" });
+  assert.ok(!existsSync(join(root, "99-原始材料/采访记录")));
+  const profile = read(root, "知识库档案.md");
+  assert.match(profile, /\n建库方式: 空库\n/);
+  assert.match(profile, /## 下次补访\n想把生意、客户讲给 AI 听，说“继续建库”：先问资料都在哪/);
+  assert.throws(() => runInitNew(mkdtempSync(join(tmpdir(), "boss-kb-new-")), { how: "快速" }), /--how 只能写 梳理、采访、空/);
+});
+
+test("升级检查：老板在管、类型库里没有的一类（学员），AI 在草案里加上——状态照登记归三个阶段，登记和 AGENTS 那段都写进去", () => {
+  const root = copy("自定义");
+  write(root, "学员库/小米.md", "---\n名称: 小米\n阶段: 在读\n---\n");
+  const draft = scan(root);
+  draft.classes.push({ type: "学员", folder: "学员库", confirm: "已确认", patterns: [], nameFrom: "", statusField: "阶段", statusMap: { 在读: "进行中", 结业: "已结束" }, names: { sections: {}, fields: {}, stripDate: false, writable: false } });
+  const p = finalize(draft);
+  assert.ok(report(p).includes("学员：在 学员库，1 个（进行中 1）"), report(p));
+  apply(p, { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.match(read(root, "知识库档案.md"), /\| 学员 \| 学员库 \| 已确认 \|  \|  \| 阶段 \| 在读=进行中；结业=已结束 \|/);
+  assert.ok(read(root, "AGENTS.md").includes("学员：在 `学员库`") && read(root, "AGENTS.md").includes("在读算进行中"));
+  assert.deepEqual(readMapping(root).problems, []);
+  const bad = scan(root);
+  bad.classes.push({ ...draft.classes.at(-1), type: "收件箱", folder: "学员库2" });
+  assert.throws(() => finalize(bad), /保留的名字/);
+});
+
+// ───────────── 第四轮审查（2026-11-26）：写了状态对照的类不算老板自己的写法；Obsidian 兼容（约定 11.9） ─────────────
+import { yamlScalar } from "../upgrade.mjs";
+
+test("新建库里写了状态对照的类（自己的一类、用自己叫法的客户）照样能往对象文件里记往来，体检照样查开头", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(root, { date: "2026-11-26", focus: "客户|10-客户|报价中=未开始；成交=进行中,学员|11-学员|报名=未开始；在读=进行中；结业=已结束" });
+  write(root, "11-学员/小米.md", `${OBJ("学员", "小米", "在读")}\n## 往来记录\n- 2026-11-20｜微信｜报名；答应：无；来源：对话\n`);
+  write(root, "10-客户/云杉.md", "---\n类型: 客户\n名称: 云杉\n状态: 成交\n更新: 2026-11-26\n确认: 待确认\n隐私: 内部\n---\n");
+  const m = readMapping(root);
+  assert.ok(m.classes.every((c) => !c.custom), "状态对照不让一类变成“老板自己的写法”");
+  assert.equal(can(root, "11-学员/小米.md").ok, true, JSON.stringify(can(root, "11-学员/小米.md")));
+  assert.equal(can(root, "10-客户/云杉.md").ok, true, "写了自己叫法的客户也一样");
+  const w = checkKnowledgeBase(root).warnings;
+  assert.ok(w.some((x) => x.includes("开头缺 来源") && x.includes("10-客户/云杉.md")), w.join("\n"));
+  assert.ok(!w.some((x) => x.includes("一个也没找到")), "刚建好的库不提醒放法变了");
+});
+
+test("Obsidian 兼容：状态写成只有一个值的列表也认；补状态只加一行，别的属性、注释、顺序都不动，带冒号的值加引号；总目录用双链", () => {
+  const c0 = { type: "客户", statusField: "状态", statusMap: {} };
+  assert.equal(objectStatus({ 状态: ["合作中"] }, c0).status, "进行中");
+  assert.equal(objectStatus({ 状态: ["合作中", "沉默"] }, c0).status, "没标", "几个值的不猜");
+  const before = "---\ntags:\n  - 客户\naliases: [云杉]\n# 我自己的备注\ncssclasses: wide\n---\n> [!note] 提示块\n![[图.png]]\n";
+  const after = insertStatus(before, "状态", "合作中");
+  assert.equal(after, "---\ntags:\n  - 客户\naliases: [云杉]\n# 我自己的备注\ncssclasses: wide\n状态: 合作中\n---\n> [!note] 提示块\n![[图.png]]\n");
+  assert.match(insertStatus("---\n名称: a\n---\n", "状态", "A: 报价"), /\n状态: "A: 报价"\n/);
+  assert.equal(yamlScalar("在读"), "在读");
+  // 开头已经写了 status 的：升级检查认它当状态字段，不再加一个“状态”
+  const root = kb({ "客户/张三.md": "---\ntags: [客户]\nstatus: 合作中\n---\n", "客户/李四.md": "---\nstatus: 在谈\n---\n" });
+  const p = plan(root);
+  assert.equal(cls(p, "客户").statusField, "status");
+  apply(p, { accept: new Set(["all"]), backupRoot: backupRoot() });
+  assert.doesNotMatch(read(root, "客户/张三.md"), /\n状态:/);
+  assert.match(read(root, "index.md"), /\[\[客户\/张三\\\|张三\]\]/, read(root, "index.md"));
+  assert.doesNotMatch(read(root, "index.md"), /\]\(</);
 });

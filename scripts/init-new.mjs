@@ -6,9 +6,10 @@
 // 助理不在这里建。只补缺的，不覆盖已有文件。
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
-import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton } from "./mapping.mjs";
+import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
 import { profileSections, agentsBlock, emptyReadme } from "./upgrade.mjs";
 import { today, realInside, KB_MARK } from "./access-lib.mjs";
+import { cloudStatus, CLOUD_KEEP_NOTE } from "./lib.mjs";
 
 export const NEW_FORMAT = "老板知识库/3";
 /** 新骨架的几层：文件夹、放什么、什么时候读。原来九层的名字各对到哪，见 references/新结构.md */
@@ -22,12 +23,65 @@ export const NEW_LAYERS = [
   { id: "90-日志与报告", what: "日志、周报、待确认的发现、体检报告、写不进原文件的往来记录", when: "复盘、看最近改了什么时" },
   { id: "99-原始材料", what: "聊天、通话、会议、采访的原件，只增不改", when: "核对原话和数字时" },
 ];
-const SUB_DIRS = ["03-生意/产品与服务", "99-原始材料/采访记录"];
-/** 建库时登记的三类：项目、客户、产品（产品不单独成一层，留在生意里） */
+/** 没说“我关注的”有哪几类时，建库就登记这三类：项目、客户、产品（产品不单独成一层，留在生意里） */
 const NEW_CLASSES = [["项目", "02-项目"], ["客户", "10-客户"], ["产品", "03-生意/产品与服务"]];
+const DEFAULT_FOLDER = { 项目: "02-项目", 客户: "10-客户", 产品: "03-生意/产品与服务" };
+/** 一直都建的几层（客户那一层只在老板管客户时建） */
+const FIXED_LAYERS = NEW_LAYERS.filter((l) => l.id !== "10-客户");
+/** 建库方式：梳理（先读老板已有的资料，确认后再搭，默认）、采访（没有现成资料，一问一答）、空（只搭架子） */
+export const HOWS = { 梳理: "梳理进行中", 采访: "快速版进行中", 空: "空库" };
+
+/**
+ * --focus：梳理后老板确认的“我关注的”（约定 2.2：AI 按资料提 2—4 类，本人确认）。逗号隔开，每项写成
+ *   类型 | 类型|文件夹 | 类型|文件夹|状态对照（如 学员|11-学员|报名=未开始；在读=进行中；结业=已结束）。
+ * 项目固定在 02-项目，不写也有；客户默认 10-客户，产品默认 03-生意/产品与服务；别的类型库里的和自定义的一类，
+ * 文件夹默认 11-<类型>、12-<类型>……按写的先后排。自定义的一类（类型库里没有的）一定要写状态对照：三个阶段之一。
+ */
+export function parseFocus(raw) {
+  if (raw === undefined || raw === null) return null;
+  const items = (Array.isArray(raw) ? raw : String(raw).split(/[,，]/)).map((x) => String(x).trim()).filter(Boolean);
+  if (!items.length) throw new Error("--focus 后面没写类型（比如 --focus \"客户,产品\"）");
+  const out = [{ type: "项目", folder: "02-项目", statusMap: {} }];
+  let next = 11;
+  for (const item of items) {
+    const [type, rawFolder = "", rawMap = ""] = item.split("|").map((x) => x.trim());
+    const bad = isCustomType(type) ? customTypeProblem(type) : null;
+    if (bad) throw new Error(`--focus：${bad}`);
+    const map = {};
+    for (const [k, v] of Object.entries(parseStatusMap(rawMap))) {
+      const phase = toPhase(type, v);
+      if (!phase) throw new Error(`--focus：“${type}”的状态对照里“${k}=${v}”右边要写三个阶段之一（${PHASES.join("、")}）`);
+      map[k] = phase;
+    }
+    if (isCustomType(type) && !Object.keys(map).length) throw new Error(`--focus：“${type}”是你自己的一类（类型库里没有），要写它有哪几种状态、各算哪个阶段，比如 ${type}|11-${type}|报名=未开始；在读=进行中；结业=已结束`);
+    if (type === "项目") {
+      if (rawFolder && cleanPath(rawFolder) !== "02-项目") throw new Error("--focus：项目固定放在 02-项目");
+      out[0].statusMap = map;
+      continue;
+    }
+    if (out.some((c) => c.type === type)) throw new Error(`--focus：“${type}”写了两次`);
+    let folder = cleanPath(rawFolder) || DEFAULT_FOLDER[type] || "";
+    if (!folder) { while (out.some((c) => c.folder.startsWith(`${next}-`))) next += 1; folder = `${next}-${type}`; next += 1; }
+    if (!safeRel(folder) || FIXED_LAYERS.some((l) => l.id === folder) || out.some((c) => c.folder === folder)) throw new Error(`--focus：“${type}”的文件夹 ${folder} 不能用：要写知识库里面、还没被别的层占的文件夹（多出来的一类从 11- 起编号）`);
+    if (!DEFAULT_FOLDER[type] && !/^1[1-9]-[^/]+$/.test(folder)) throw new Error(`--focus：“${type}”放在最外层、从 11- 起编号的文件夹里（比如 11-${type}），现在是 ${folder}`);
+    out.push({ type, folder, statusMap: map });
+  }
+  return out;
+}
+
+const classLayer = (c) => ({ id: c.folder, what: `${c.type}，一个一份文件（东西多的用一个文件夹）`, when: `看、跟进${c.type}时` });
+/** 这次要建的几层：固定的几层，客户（管客户才建），再加多出来的几类（11- 起） */
+function layersOf(classes) {
+  const extra = classes.filter((c) => /^1\d-[^/]+$/.test(c.folder) && c.folder !== "10-客户").map(classLayer);
+  const out = [...FIXED_LAYERS];
+  if (classes.some((c) => c.folder === "10-客户")) out.splice(out.findIndex((l) => l.id === "90-日志与报告"), 0, NEW_LAYERS.find((l) => l.id === "10-客户"));
+  out.splice(out.findIndex((l) => l.id === "90-日志与报告"), 0, ...extra);
+  return out;
+}
+const defaultClasses = () => NEW_CLASSES.map(([type, folder]) => ({ type, folder, statusMap: {} }));
 
 /** 新骨架的登记：给 profileSections / agentsBlock 用的一份“已经都对得上”的草案 */
-export function newPlan(root = "") {
+export function newPlan(root = "", chosen = defaultClasses()) {
   const position = (key, path, state = "对得上") => ({ key, path, state });
   return {
     root, kind: "已有登记", ours: true, profile: ROOT_PROFILE, profileTarget: ROOT_PROFILE,
@@ -35,22 +89,33 @@ export function newPlan(root = "") {
       position("关于我", "01-关于我"), position("你是谁这一页", "01-关于我/USER.md", "没有"), position("助理", "01-关于我/助理", "没有"),
       position("报告", "90-日志与报告"), position("原件", "99-原始材料"), position("收件箱", "00-收件箱"), position(LOG_KEY, "90-日志与报告/往来记录"),
     ],
-    classes: NEW_CLASSES.map(([type, folder]) => ({ type, folder, confirm: "已确认", state: "对得上", count: 1, patterns: [], nameFrom: "", statusField: "状态", statusMap: {}, names: { sections: {}, fields: {}, stripDate: false, writable: false } })),
+    classes: chosen.map(({ type, folder, statusMap }) => ({ type, folder, confirm: "已确认", state: "对得上", count: 1, patterns: [], nameFrom: "", statusField: "状态", statusMap: { ...statusMap }, customType: isCustomType(type), names: { sections: {}, fields: {}, stripDate: false, writable: false } })),
   };
 }
 
-const labels = (type) => PHASES.map((p) => { const own = Object.entries(TYPE_LIBRARY[type]).filter(([, v]) => v === p).map(([k]) => k); return own.length ? `${own.join("、")}（${p}）` : null; }).filter(Boolean).join("，");
+const labels = (type) => PHASES.map((p) => { const own = Object.entries(TYPE_LIBRARY[type] || {}).filter(([, v]) => v === p).map(([k]) => k); return own.length ? `${own.join("、")}（${p}）` : null; }).filter(Boolean).join("，");
 
-function profileText({ date, name, shop }) {
-  const secs = profileSections(newPlan());
+const NEXT = {
+  梳理: { missing: "资料还没梳理完：先问资料都在哪，每个地方读一份核对，再出一屏“我看到的你”", next: "接着梳理资料（说“继续建库”）；梳理完只补问资料里没有的" },
+  采访: { missing: "快慢选择和本轮要问的主题还没记录", next: "从第 0 题开始（先问哪些东西不放进来；继续时说“继续建库”）" },
+  空: { missing: "还没放任何资料", next: "想把生意、客户讲给 AI 听，说“继续建库”：先问资料都在哪，读过再整理" },
+};
+function statusHint(classes) {
+  const parts = classes.map((c) => (isCustomType(c.type) ? `${c.type}：按上面登记的状态对照` : (TYPE_LIBRARY[c.type] && Object.keys(TYPE_LIBRARY[c.type]).length ? `${c.type}：${labels(c.type)}` : null))).filter(Boolean);
+  return parts.length ? `默认叫法——${parts.join("；")}。` : "";
+}
+
+function profileText({ date, name, shop, how, classes }) {
+  const secs = profileSections(newPlan("", classes));
   return `---
 类型: 知识库档案
 格式: ${NEW_FORMAT}
-建库方式: 快速版进行中
+建库方式: ${HOWS[how]}
 更新: ${date}
 确认: 已确认
 隐私: 内部
-来源: 老板知识库 Skill 建骨架
+来源:
+  - 老板知识库 Skill 建骨架
 ---
 
 # 知识库档案
@@ -58,10 +123,10 @@ function profileText({ date, name, shop }) {
 ${name || "<称呼>"}${shop ? `（${shop}）` : ""}的知识库，${date} 建。这份是登记：各样东西在哪、每类怎么认、建到哪一步了。AI 和工作台都按这份来读。
 
 ## 类型画像
-（第 2 题后填：主类型 + 叠加）
+${how === "采访" ? "（第 2 题后填：主类型 + 叠加）" : "（读完资料后填：主类型 + 叠加）"}
 
 ## 老板最关心（工作台首页按这个排）
-1. （第 10 题后填）
+1. ${how === "采访" ? "（第 10 题后填）" : "（读完资料后填，资料里看不出来再问一句）"}
 
 ## 位置
 
@@ -71,29 +136,44 @@ ${secs["位置"]}
 
 ${secs["我关注的"]}
 
-状态怎么写：用你自己的叫法就行，只要说得清它算哪个阶段（${PHASES.join("、")}）。默认叫法——项目：${labels("项目")}；客户：${labels("客户")}；产品：${labels("产品")}。想用别的叫法，在上面那张表的“状态对照”里写“我的叫法=阶段”，多个用分号隔开。
+状态怎么写：用你自己的叫法就行，只要说得清它算哪个阶段（${PHASES.join("、")}）。${statusHint(classes)}想用别的叫法，在上面那张表的“状态对照”里写“我的叫法=阶段”，多个用分号隔开。
 
 ## 候选类型
 
 | 是什么 | 出现次数 | 记于 |
 |---|---|---|
 
+## 信息渠道
+
+| 渠道 | 怎么接 | 范围 | 上次取到 | 多久取一次 | 不取什么 |
+|---|---|---|---|---|---|
+
+“怎么接”只写四种之一：直接读、指给我、导出来、手动贴。
+
+## 报告
+
+| 报告 | 开关 | 什么时候出 |
+|---|---|---|
+| 日报 | 关 | 每天晚上 |
+| 周报 | 开 | 每周五 |
+| 月报 | 关 | 每月最后一天 |
+
 ## 已完成
 - ${date} 搭好骨架
 
 ## 还缺什么
-- 快慢选择和本轮要问的主题还没记录
+- ${NEXT[how].missing}
 
 ## 冲突
 - 暂无
 
 ## 下次补访
-从第 0 题开始（先问哪些东西不放进来；继续时说“继续建库”）
+${NEXT[how].next}
 `;
 }
 
-function agentsText({ name, shop }) {
-  const rows = NEW_LAYERS.map((l) => `| ${l.id} | ${l.what} | ${l.when} |`).join("\n");
+function agentsText({ name, shop, classes }) {
+  const rows = layersOf(classes).map((l) => `| ${l.id} | ${l.what} | ${l.when} |`).join("\n");
   return `# ${name || "<称呼>"}的知识库：地图和规矩
 
 ## 我和我的生意
@@ -114,10 +194,10 @@ ${rows}
 ## 怎么写
 - 我说“帮我记住……”或亲口定了一件事：先列出记什么、记到哪，我说“确认”就直接记进该去的地方（偏好进叫到的那个助理的 MEMORY.md，没有助理就进 \`01-关于我/协作偏好.md\`；客户、项目的事进它的往来记录），不放收件箱。
 - 改价格、规则、“关于我”、已确认的内容：先列要写什么、写到哪，我说“确认”再写。
-- 你替我做的方案、报价、稿子直接存成草稿：放在那个客户或项目旁边的 \`草稿/\` 文件夹里（如 \`10-客户/草稿/\`），开头写 \`类型: 草稿\`、关于哪个客户或项目、\`确认: 待确认\`，不用问。
+- 你替我做的方案、报价、稿子直接存成草稿：放在那个${classes.filter((c) => c.type !== "项目").map((c) => c.type)[0] || "项目"}或项目旁边的 \`草稿/\` 文件夹里（如 \`${(classes.find((c) => c.type !== "项目") || classes[0]).folder}/草稿/\`），开头写 \`类型: 草稿\`、关于哪个客户或项目、\`确认: 待确认\`，不用问。
 - 收件箱只放两种：拿不准放哪的；AI 自己整理出来、还没人确认的。
 - 只新增和追加，不覆盖、不移动、不改名、不删除我的文件。
-- 客户、项目、产品一个一份文件：开头写类型、名称、状态、更新、确认、隐私、来源；正文四节：现在、下一步、往来记录、来源。
+- ${classes.map((c) => c.type).join("、")}一个一份文件：开头写类型、名称、状态、更新、确认、隐私、来源；正文四节：现在、下一步、往来记录、来源。
 - 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；新的叫法登记进 \`知识库档案.md\` 的“状态对照”。
 - AI 记的都标“待确认”、写明来源。跟我说话不提工具和流程的名字。
 - 指到别的文件写双链：\`[[从最外层写起的路径，不带 .md]]\`。
@@ -129,7 +209,7 @@ ${rows}
 ## 跟我说话
 <第 10 题后填：先结论还是先过程、长短、称呼>
 
-${agentsBlock(newPlan())}
+${agentsBlock(newPlan("", classes))}
 
 ## 我加的规矩
 （我自己的补充写在这里）
@@ -140,20 +220,19 @@ ${agentsBlock(newPlan())}
 const LAYER_README = {
   "00-收件箱": "收件箱", "01-关于我": "关于我", "02-项目": "项目", "10-客户": "客户", "90-日志与报告": "报告", "99-原始材料": "原件",
 };
-const readmeText = (layer) => emptyReadme(LAYER_README[layer.id]) || `# ${layer.id}\n${layer.what}。\n${layer.when}读；工作台不出单独的页面。\n`;
+const readmeText = (layer, classes = []) => {
+  const c = classes.find((x) => x.folder === layer.id && !DEFAULT_FOLDER[x.type]);
+  if (c) return `# ${layer.id}\n${c.type}放这里，一个一份文件；你自己放，或跟 AI 聊完让它整理进来。\n对应工作台“我关注的”里的${c.type}。\n`;
+  return emptyReadme(LAYER_README[layer.id]) || `# ${layer.id}\n${layer.what}。\n${layer.when}读；工作台不出单独的页面。\n`;
+};
 
-const indexText = ({ name }) => `# 总目录
+const indexText = ({ name, classes }) => `# 总目录
 
 ${name || "<称呼>"}的知识库。每层一句话；每个对象一行，建一个加一行。
 
-${NEW_LAYERS.map((l) => `- [[${l.id}/README]]：${l.what}`).join("\n")}
+${layersOf(classes).map((l) => `- [[${l.id}/README]]：${l.what}`).join("\n")}
 
-## 项目
-
-## 客户
-
-## 产品
-`;
+${classes.map((c) => `## ${c.type}\n`).join("\n")}`;
 
 const interviewText = ({ date, name }) => `---
 类型: 采访记录
@@ -201,30 +280,38 @@ export function planInitNew(rootArg, opts = {}) {
   if (why) throw new Error(why);
   const date = opts.date || today();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date 要写成 2026-10-27（现在是 ${date}）`);
-  const ctx = { date, name: opts.name || "", shop: opts.shop || "" };
+  const how = opts.how || "梳理";
+  if (!HOWS[how]) throw new Error(`--how 只能写 ${Object.keys(HOWS).join("、")}（现在是 ${how}）`);
+  const classes = parseFocus(opts.focus) || defaultClasses();
+  const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes };
+  const layers = layersOf(classes);
+  const subDirs = [...(classes.some((c) => c.type === "产品") ? [classes.find((c) => c.type === "产品").folder] : []), ...(how === "采访" ? ["99-原始材料/采访记录"] : [])];
   const actions = [];
   const notes = [];
   const file = (path, content) => actions.push(lexists(join(root, path)) ? { kind: "skip", path } : { kind: "write", path, content });
-  for (const d of [...NEW_LAYERS.map((l) => l.id), ...SUB_DIRS]) {
+  for (const d of [...layers.map((l) => l.id), ...subDirs]) {
     const abs = join(root, d);
     if (!lexists(abs)) actions.push({ kind: "mkdir", path: d });
     else if (lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isDirectory()) actions.push({ kind: "mkdir", path: d }); // 交给 preflight 报出来
   }
-  for (const l of NEW_LAYERS) file(`${l.id}/README.md`, readmeText(l));
+  for (const l of layers) file(`${l.id}/README.md`, readmeText(l, classes));
   file("AGENTS.md", agentsText(ctx));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));
   file(ROOT_PROFILE, profileText(ctx));
-  // 采访记录已经有了（以前建过）就不再多建一份空的
+  // 一问一答建库才先放一份空的采访记录；已经有了（以前建过）就不再多建。梳理的记录由 AI 梳理时写进 99-原始材料/梳理记录/
   let interviews = [];
   try { interviews = readdirSync(join(root, "99-原始材料", "采访记录")).filter((n) => n.endsWith(".md")); } catch { /* 还没有 */ }
-  if (!interviews.length) file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
+  if (how === "采访" && !interviews.length) file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
   if (actions.some((a) => a.kind === "skip" && a.path === "AGENTS.md")) notes.push("AGENTS.md 已经有了，没动它：里面还没写各样东西在哪的话，说“检查一下我的知识库”可以在末尾补一段。");
   let others = [];
-  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !["AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
+  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !layers.some((l) => l.id === n) && !["AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
   if (others.length) notes.push(`这个文件夹里原来就有东西（${others.slice(0, 6).join("、")}${others.length > 6 ? " 等" : ""}）：没动它们。它们要是你原有的资料，先说“帮我梳理一下我的资料”或“检查一下我的知识库”，按你的放法登记，不用搬进新文件夹。`);
+  // 在云盘同步的位置：提醒一次“保持下载”（和以前的骨架同一套判断）
+  const cloud = cloudStatus(root);
+  if (cloud.synced || cloud.maybe) notes.push(CLOUD_KEEP_NOTE);
   preflight(root, actions);
-  return { root, format: NEW_FORMAT, date, actions, notes };
+  return { root, format: NEW_FORMAT, date, how, cloud, classes: classes.map((c) => ({ type: c.type, folder: c.folder, ...(Object.keys(c.statusMap).length ? { 状态对照: formatStatusMap(c.statusMap) } : {}) })), actions, notes };
 }
 
 export function runInitNew(rootArg, opts = {}) {
@@ -237,8 +324,8 @@ export function runInitNew(rootArg, opts = {}) {
     }
   }
   return {
-    root: plan.root, format: plan.format, dry_run: Boolean(opts.dryRun),
+    root: plan.root, format: plan.format, dry_run: Boolean(opts.dryRun), how: plan.how, classes: plan.classes,
     created: plan.actions.filter((a) => a.kind !== "skip").map((a) => a.path), skipped: plan.actions.filter((a) => a.kind === "skip").map((a) => a.path),
-    notes: plan.notes,
+    notes: plan.notes, cloud: plan.cloud,
   };
 }

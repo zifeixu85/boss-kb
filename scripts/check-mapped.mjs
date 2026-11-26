@@ -53,7 +53,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
       if (!fm || fm["类型"] === undefined) continue;
       const missing = REQUIRED.filter((k) => fm[k] === undefined || fm[k] === "");
       if (missing.length) warnings.push(`开头缺 ${missing.join("、")}：${o.rel}`);
-      if (typeof fm["状态"] === "string" && fm["状态"] && o.status === UNSORTED) warnings.push(`状态“${fm["状态"]}”还不知道算哪个阶段（默认叫法：${Object.keys(TYPE_LIBRARY[c.type]).join("、")}；自己的叫法在登记的状态对照里写“${fm["状态"]}=未开始 / 进行中 / 已结束”）：${o.rel}`);
+      if (typeof fm["状态"] === "string" && fm["状态"] && o.status === UNSORTED) warnings.push(`状态“${fm["状态"]}”还不知道算哪个阶段（${c.customType ? "这是你自己登记的一类，没有默认叫法" : `默认叫法：${Object.keys(TYPE_LIBRARY[c.type] || {}).join("、")}`}；自己的叫法在登记的状态对照里写“${fm["状态"]}=未开始 / 进行中 / 已结束”）：${o.rel}`);
       if (fm["确认"] && !CONFIRM.includes(fm["确认"])) warnings.push(`确认只能是 ${CONFIRM.join("、")}：${o.rel}`);
       if (fm["隐私"] && !PRIVACY.includes(fm["隐私"])) warnings.push(`隐私只能是 ${PRIVACY.join("、")}：${o.rel}`);
     }
@@ -83,18 +83,18 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
  */
 function conclude(root, m, types, files, agentsText, errors) {
   const profile = read(join(root, m.profile.path));
-  const filled = (title) => { const sec = profile.split(/^## /m).find((x) => x.startsWith(title)); return Boolean(sec) && !/（第 \d+ 题后填/.test(sec) && sec.split("\n").slice(1).some((l) => l.trim()); };
+  const filled = (title) => { const sec = profile.split(/^## /m).find((x) => x.startsWith(title)); return Boolean(sec) && !/（(第 \d+ 题|读完资料)后填/.test(sec) && sec.split("\n").slice(1).some((l) => l.trim()); };
   const inDir = (dir) => files.filter((f) => f.startsWith(`${dir}/`) && !/(^|\/)README(-知识库)?\.md$/i.test(f));
   const about = m.positions.关于我.path;
   const need = [];
   if (!inDir(about).length && !(existsSync(join(root, about)) && statSync(join(root, about)).isFile())) need.push("“关于我”里还没有东西（基本情况）");
   if (!filled("类型画像")) need.push("档案里的“类型画像”还没写");
   if (!filled("老板最关心")) need.push("档案里的“老板最关心”还没写");
-  if (!(types.项目 || types.客户)) need.push("还没有一个项目或客户");
+  if (!Object.values(types).some((n) => n > 0)) { const ts = m.classes.map((c) => c.type); need.push(`还没有一个${ts.length > 1 ? `${ts.slice(0, -1).join("、")}或${ts[ts.length - 1]}` : ts[0] || "项目或客户"}`); }
   const more = [];
-  if (!types.产品) more.push("至少 1 个产品");
+  if (m.classes.some((c) => c.type === "产品") && !types.产品) more.push("至少 1 个产品");
   if (!inDir("05-方法与资料").length) more.push("至少 1 份方法或判断");
-  if (!inDir(`${m.positions.原件.path}/采访记录`).some((f) => read(join(root, f)).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("采访记录里还没有原话");
+  if (![...inDir(`${m.positions.原件.path}/采访记录`), ...inDir(`${m.positions.原件.path}/梳理记录`)].some((f) => read(join(root, f)).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("梳理或采访记录里还没有你的原话");
   if (/(?<!\]\()<(?![a-zA-Z/!])[^<>\n]{1,30}>/.test((agentsText || "").replace(/`[^`\n]*`/g, ""))) more.push("AGENTS.md 里还有没填的尖括号");
   if (errors.length) return `还没建好：有 ${errors.length} 处要先改。`;
   if (need.length) return `还没到“工作台能跑”，差：${need.join("；")}。`;

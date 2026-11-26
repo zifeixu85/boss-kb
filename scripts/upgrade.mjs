@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
-  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase,
+  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
   readMapping, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
@@ -252,7 +252,7 @@ function detectNames(root, type, objects, sampleSize = 12) {
   const statusMap = {};
   const unmapped = [];
   for (const v of statusValues) {
-    if (!hasPhases(type) || TYPE_LIBRARY[type][v]) continue; // 默认叫法本来就认得
+    if (!hasPhases(type) || (TYPE_LIBRARY[type] || {})[v]) continue; // 默认叫法本来就认得
     const phase = guessPhase(v);
     if (phase) statusMap[v] = phase; else unmapped.push(v);
   }
@@ -381,14 +381,16 @@ export function scan(rootIn) {
       const objects = listObjects(root, cls);
       const seen = detectNames(root, c.type, objects);
       // 旧结构的老板也可能用自己的阶段叫法：模板里没有的值，照常见叫法提一个，剩下的问
-      const extra = [...new Set(objects.map((o) => o.raw).filter((v) => v && !cls.statusMap[v] && !TYPE_LIBRARY[c.type][v] && v !== "未知"))];
+      const extra = [...new Set(objects.map((o) => o.raw).filter((v) => v && !cls.statusMap[v] && !(TYPE_LIBRARY[c.type] || {})[v] && v !== "未知"))];
       for (const v of extra) { const phase = guessPhase(v); if (phase) cls.statusMap[v] = phase; else cls.unmapped.push(v); }
       cls.sampled = seen.sampled;
     }
     classes.push(cls);
   }
   const taken = [...positions.filter((p) => !["没有", "用到时再建"].includes(p.state) && p.key !== "你是谁这一页").map((p) => p.path), ...classes.map((c) => c.folder)];
-  for (const type of Object.keys(CLASS_HINT)) {
+  // 新骨架建的库，“我关注的”是梳理后老板自己定的几类（不管客户的就没有客户）：不再按常见的几类去找、去提议建
+  const chosen = isNewSkeleton(root) && mapping.listed && classes.length > 0;
+  for (const type of chosen ? [] : Object.keys(CLASS_HINT)) {
     if (classes.some((c) => c.type === type)) continue;
     const std = CLASS_NEW_FOLDER[type];
     if (std && exists(std) && !mapping.old) {
@@ -418,7 +420,7 @@ function checkDraft(root, plan) {
   }
   const seen = new Set();
   for (const c of plan.classes) {
-    if (!TYPE_LIBRARY[c.type]) bad(`的“${c.type}”不在类型库里`);
+    if (isCustomType(c.type) && customTypeProblem(c.type)) bad(`的${customTypeProblem(c.type)}`);
     if (seen.has(c.type)) bad(`“${c.type}”写了两次`);
     seen.add(c.type);
     if (!plain(c.folder) || abs(c.folder) || !cleanPath(c.folder) || !inside(cleanPath(c.folder))) bad(`${c.type}的文件夹要写知识库里面的（现在是 ${c.folder || "空的"}）`);
@@ -469,7 +471,7 @@ export function finalize(draft) {
     c.names_list = objects.slice(0, 12).map((o) => o.name);
     // 汇总类的文件（原话集、价格表……）不算对象：列出来请老板核对
     c.summaries = matchFiles(root, c.folder, ["*.md", "*/*.md", ...(c.patterns || [])]).filter((r) => isSummaryName(r.split("/").pop()));
-    const none = hasPhases(c.type) ? objects.filter((o) => o.status === NO_STATUS) : [];
+    const none = classPhases(c) ? objects.filter((o) => o.status === NO_STATUS) : [];
     if (none.length) {
       const known = new Map((c.fills || []).map((f) => [f.rel, f.value || ""]));
       // 状态写在正文里的：先认“状态：暂停”这种，再认口语（“进行中。”“先放着……暂停。”“在合作。”）。每类最多读 30 份全文
@@ -593,12 +595,12 @@ const NEW_PROFILE = (d) => `# 知识库档案\n\n这份知识库的登记：各�
 
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
-  if (!hasPhases(c.type)) return `状态看开头的“${field}”，照原样显示`;
+  if (!classPhases(c)) return `状态看开头的“${field}”，照原样显示`;
   // 老板有自己的叫法的，只列他的（默认叫法照样认，不写出来占地方）
   const own = { ...(c.statusMap || {}) };
   for (const f of c.fills || []) if (f.value && !own[f.value]) own[f.value] = toPhase(c.type, f.value) || own[f.value];
   for (const k of Object.keys(own)) if (own[k] === k) delete own[k]; // 叫法本来就是阶段名的（进行中）不用写
-  const map = Object.keys(own).length ? own : TYPE_LIBRARY[c.type];
+  const map = Object.keys(own).length ? own : (TYPE_LIBRARY[c.type] || {});
   const groups = PHASES.map((phase) => [phase, Object.entries(map).filter(([, v]) => v === phase).map(([k]) => k)]).filter(([, from]) => from.length);
   return `状态看开头的“${field}”：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
 };
@@ -778,6 +780,11 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
 }
 
 /** 在文件开头加一行状态。开头那几行的认法和读的时候一样（两行单独的 ---）；BOM 和换行符照原样。改不了的抛错，不硬改 */
+/** 写进开头的一个值：带冒号、井号、引号、方括号这些会让 YAML 读错的，加英文双引号（约定 11.9：合法 YAML） */
+export const yamlScalar = (v) => {
+  const s = String(v);
+  return /^[\s\-?:,[\]{}#&*!|>'"%@`]|[:#]\s|\s$|^(true|false|null|yes|no|~|\d[\d.\-:]*)$/i.test(s) ? JSON.stringify(s) : s;
+};
 export function insertStatus(original, field, value) {
   const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
   const t = bom ? original.slice(1) : original;
@@ -786,20 +793,20 @@ export function insertStatus(original, field, value) {
   const close = lines[0] === "---" ? lines.findIndex((l, i) => i > 0 && l === "---") : -1;
   if (close < 0) {
     if (lines[0] === "---") throw new Error("开头有一行 --- 但没找到结束的那一行，我不敢动");
-    return `${bom}---${eol}${field}: ${value}${eol}---${eol}${eol}${t}`;
+    return `${bom}---${eol}${field}: ${yamlScalar(value)}${eol}---${eol}${eol}${t}`;
   }
   const at = lines.findIndex((l, i) => i > 0 && i < close && new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`).test(l));
   if (at > 0) {
     const empty = lines[at].slice(field.length + 1).trim() === "" && !/^\s+-\s/.test(lines[at + 1] || "");
     if (!empty) throw new Error(`开头已经有“${field}”这一行了，写法我认不出，不重复加`);
-    lines[at] = `${field}: ${value}`;
-  } else lines.splice(close, 0, `${field}: ${value}`);
+    lines[at] = `${field}: ${yamlScalar(value)}`;
+  } else lines.splice(close, 0, `${field}: ${yamlScalar(value)}`);
   return bom + lines.join(eol);
 }
 
 function indexText(plan, root, logDir) {
-  // 用 Obsidian 的写双链，不用的写普通链接
-  const link = (o) => (existsSync(join(root, ".obsidian")) ? `[[${o.rel.replace(/\.md$/i, "")}]]` : `[${cell(o.name)}](<${o.rel}>)`);
+  // 一律写双链（约定 11.9，Obsidian 直接认）；表格里的竖线要转义
+  const link = (o) => `[[${o.rel.replace(/\.md$/i, "")}\\|${cell(o.name)}]]`;
   const lines = ["# 总目录", "", `${today()} 由老板知识库的升级检查生成：每个对象一行，链到原文件。原文件没有动；对象多了少了，再做一次升级检查会重新生成这份。`, ""];
   for (const c of plan.classes.filter((x) => x.count)) {
     lines.push(`## ${c.type}`, "", `| 名称 | 状态 | 文件 |`, "|---|---|---|");

@@ -11,6 +11,7 @@ import { parseFrontmatter, LAYER_IDS, LAYERS, TYPES, TYPE_FIELDS, OPTIONAL_FIELD
   SKILL_VERSION, CUSTOMER_STAGES, cloudStatus, AGENTS_MAX_BYTES, pendingLines, parentRuleFiles, parentRulesWarning,
   splitRow, tableRows, wikiLinksIn, resolveWikiLink, wikiNameIndex, resolveLayout, usesObsidian } from "../lib.mjs";
 import { runInit, refreshOriginals, fieldTableRows, RAW_HEAD_RULE } from "../init.mjs";
+import { runInitNew } from "../init-new.mjs";
 import { checkKnowledgeBase, summaryLine } from "../check.mjs";
 import { interviewHasContent } from "../check-stage.mjs";
 import { buildIndex, writeIndex } from "../index.mjs";
@@ -1440,24 +1441,18 @@ test("C83 就地建图的 AGENTS.md 多一句“我原来的笔记”；填满�
   rmSync(std, { recursive: true });
 });
 
-test("C83 防走样：模板.md 的 AGENTS 模板和 init 生成的逐字相同（地图 03—06 行、1x 模块那几行是占位，除外）", () => {
+test("C83 防走样：模板.md 的 AGENTS 模板和新结构的 init 生成的逐字相同（称呼、店名是占位）", () => {
   const templatePath = join(SCRIPTS, "..", "references", "模板.md");
   const template = readFileSync(templatePath, "utf8");
   const block = (template.match(/## AGENTS\.md[^\n]*\n[\s\S]*?\n````markdown\n([\s\S]*?)\n````/) || [])[1];
   assert.ok(block, "模板.md 里找不到 AGENTS 模板（“## AGENTS.md…”下面的 ````markdown 代码块）");
   const root = tmp();
-  runInit(root, { date: "2026-10-20" });
+  runInitNew(root, { date: "2026-11-26", name: "<称呼>", shop: "<店名或品牌>" });
   const out = readText(root, "AGENTS.md").replace(/\n$/, "");
-  // 地图里 03—06 行、带 <1x 的行在模板里是占位，比的时候两边都去掉
-  const placeholderRow = /^\| (?:03-生意|04-客户|05-方法与判断|06-项目|<1x[^|]*) \||^\| <1x/;
-  const norm = (t) => t.split("\n").filter((l) => !placeholderRow.test(l)).join("\n");
-  const a = norm(block).split("\n");
-  const b = norm(out).split("\n");
+  const a = block.split("\n");
+  const b = out.split("\n");
   const firstDiff = a.findIndex((l, i) => l !== b[i]);
   assert.ok(a.length === b.length && firstDiff < 0, `第 ${firstDiff + 1} 行不一样：\n模板：${a[firstDiff]}\ninit：${b[firstDiff]}`);
-  // 模板里那几行占位要在
-  for (const id of ["03-生意", "04-客户", "05-方法与判断", "06-项目"]) assert.match(block, new RegExp(`^\\| ${id} \\| <`, "m"), `${id} 那行要是占位`);
-  assert.match(block, /^\| <1x-模块> \|/m);
   rmSync(root, { recursive: true });
 });
 
@@ -1585,10 +1580,10 @@ test("C27 C13 C17 C46 C52 C68 C69 C115 init 生成的说明：采访骨架、01 
   rmSync(root, { recursive: true });
 });
 
-test("字段表：references/结构与规矩.md 里的“| 类型 | 必填 | 可选 |”表和 init 写进 01-AI协作/README.md 的逐行一致，下面那句也一样", () => {
-  const doc = readFileSync(join(SCRIPTS, "..", "references", "结构与规矩.md"), "utf8").split("\n");
+test("字段表：references/旧结构.md 里的“| 类型 | 必填 | 可选 |”表和 init 写进 01-AI协作/README.md 的逐行一致，下面那句也一样", () => {
+  const doc = readFileSync(join(SCRIPTS, "..", "references", "旧结构.md"), "utf8").split("\n");
   const at = doc.indexOf("| 类型 | 必填 | 可选 |");
-  assert.ok(at >= 0, "结构与规矩.md 里没有字段表");
+  assert.ok(at >= 0, "旧结构.md 里没有字段表");
   const rows = [];
   for (const l of doc.slice(at)) { if (!l.startsWith("|")) break; rows.push(l); }
   assert.deepEqual(rows, fieldTableRows());

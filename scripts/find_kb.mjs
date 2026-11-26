@@ -192,6 +192,12 @@ function memoryOrDraft(ctx, yes, no) {
     }
     return no("助理文件夹里，库外只往某个助理的 MEMORY.md 末尾加一行；它的人设、规矩由建助理的工具改。");
   }
+  // 约定 11.13：“关于你”那一页（USER.md）助理直接更新，是“先列再确认”的唯一例外；这一页由建助理的工具建，这里不新建
+  if (ctx.userPage && r === norm(ctx.userPage)) {
+    return exists
+      ? yes("可以直接更新（“关于你”那一页，不用先列再确认）：老板亲口说的新习惯、新近况、改了的主意写进对应小节，写完跟他说一句；你自己看出来的写进“我观察到的”、标“待你确认”；旧说法挪进页尾“更新记录”，不删。别人的隐私、密码证件、他说了别记的不写。", copies)
+      : no("还没有“关于你”那一页：它由建助理的工具建，这里不新建。");
+  }
   if (ctx.prefs && r === norm(ctx.prefs)) {
     return exists
       ? yes("可以追加：老板确认过的偏好，在这份协作偏好的末尾加一行“- <今天的日期>｜<偏好>；<为什么>”，不改别的行。", copies)
@@ -204,7 +210,7 @@ function memoryOrDraft(ctx, yes, no) {
     if (exists && besideObject) return null; // 已有的文件（多半就是这个对象本身）交给后面的判断
     if (!/\.md$/i.test(abs)) return no("草稿写成 .md 文件。");
     if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
-    return yes(`可以新建：${c.type}的草稿。开头写 类型: 草稿、关于: "[[<那个${c.type}的文件，从最外层写起、不带 .md>]]"、日期、确认: 待确认、隐私、来源；文件名写“<${c.type}名>-<日期>-<方案 / 报价 / 稿子>.md”。`, copies);
+    return yes(`可以新建：${c.type}的草稿。开头写 类型: 草稿、关于: "[[<那个${c.type}的文件，从最外层写起、不带 .md>]]"、更新、确认: 待确认、隐私、来源（列表）；文件名写“<${c.type}名>-<日期>-<方案 / 报价 / 稿子>.md”。`, copies);
   }
   return null;
 }
@@ -289,7 +295,7 @@ function checkWriteMapped(r, raw) {
   {
     const logDir0 = pos[LOG_KEY].path;
     const md = memoryOrDraft({
-      rel: norm(rel), abs, exists, copies, prefs: `${pos["关于我"].path}/协作偏好.md`,
+      rel: norm(rel), abs, exists, copies, prefs: `${pos["关于我"].path}/协作偏好.md`, userPage: pos["你是谁这一页"]?.path,
       assistants: pos["助理"].path,
       classes: m.classes.map((c) => ({ type: c.type, folder: c.folder, objectDirs: listObjects(r.root, c, { logDir: logDir0 }).filter((o) => /^readme\.md$/i.test(basename(o.rel)) || (c.patterns || []).some((p) => !p.split("/").pop().includes("*") && p.split("/").pop() === basename(o.rel))).map((o) => norm(dirname(o.rel))) })),
     }, yes, no);

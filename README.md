@@ -84,7 +84,7 @@ node "$HOME/.agents/skills/boss-kb/scripts/install.mjs" --kb "<你的知识库�
 ## 现在的状态
 
 - 版本：`老板知识库/2 2026-10-12`。
-- 脚本只用 Node 自带功能，自动测试 306 项：`node --test scripts/tests/*.test.mjs`。
+- 脚本只用 Node 自带功能，自动测试 311 项：`node --test scripts/tests/*.test.mjs`。
 - 用虚构老板的资料从头模拟建库，测过多轮。**真人老板、Windows、干净电脑都还没实测**；用到的问题欢迎提 issue。
 
 ## 搭配使用

@@ -635,7 +635,7 @@ export function agentsBlock(plan, accept = new Set()) {
   const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
   if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意在开头补的状态，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
-  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里），标“待确认”，不用问。`);
+  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里），标“待确认”，不用问。`);
   lines.push(MAP_END);
   return lines.join("\n");
 }

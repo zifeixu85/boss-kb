@@ -1402,3 +1402,20 @@ test("Obsidian 兼容：状态写成只有一个值的列表也认；补状态�
   assert.match(read(root, "index.md"), /\[\[客户\/张三\\\|张三\]\]/, read(root, "index.md"));
   assert.doesNotMatch(read(root, "index.md"), /\]\(</);
 });
+
+test("约定 11.13：“关于你”那一页（USER.md）助理直接更新——有这一页的可以写、说清怎么写；没有的不新建；协作偏好、基本情况照旧", () => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
+  runInitNew(root, { date: "2026-11-27" });
+  const none = can(root, "01-关于我/USER.md");
+  assert.equal(none.ok, false);
+  assert.match(none.why, /由建助理的工具建/);
+  write(root, "01-关于我/USER.md", "---\n类型: 关于我\n---\n## 我观察到的\n\n## 更新记录\n");
+  const yes = can(root, "01-关于我/USER.md");
+  assert.equal(yes.ok, true, JSON.stringify(yes));
+  assert.match(yes.why, /直接更新/);
+  assert.match(yes.why, /更新记录/);
+  const agents = read(root, "AGENTS.md");
+  assert.ok(agents.includes("改“关于我”里的基本情况、协作偏好这些：先列要写什么") && agents.includes("“关于你”那一页"), "地图里把这一页单列成例外");
+  assert.doesNotMatch(agents, /改价格、规则、“关于我”、已确认的内容/, "不再有压过例外的旧说法");
+  assert.ok(readMapping(root).classes.every((c) => c.folder !== "01-关于我"), "USER.md 不是对象");
+});

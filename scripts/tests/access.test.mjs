@@ -997,3 +997,13 @@ test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，
     assert.match(read(join(s.home, ".codex", "AGENTS.md")), /boss-kb 老板知识库 开始/);
   } finally { s.cleanup(); }
 });
+
+test("防走样：安装与全局规则.md 里贴的“那一段的原文”和 buildBlock 生成的一字不差；旧的“写”那一行算标准行（重装整段换，不提醒丢了自己的话）", () => {
+  const doc = read(join(REAL_SKILL, "references", "安装与全局规则.md"));
+  const at = doc.indexOf("### 1. 那一段的原文");
+  const a = doc.indexOf("```markdown\n", at) + 12;
+  assert.equal(doc.slice(a, doc.indexOf("\n```", a)), stdBlock("<知识库完整路径>"));
+  assert.ok(stdBlock("/kb").includes("例外只有一个：助理那边建的“关于你”那一页（USER.md）"));
+  const before = "- 写：先拆再记——拆出下一步、待办（谁做、哪天前）、决定、要我拍板的，缺的一次问我；再列出要写什么、写到哪，我说“确认”再写。我说“帮我记住”或亲口定了的事，确认后直接记进该去的地方（偏好进叫到的那个助理的记忆，没有助理就进“关于我”里的协作偏好；客户、项目的事进它的往来记录），不放收件箱；拿不准就放 `00-收件箱`，你整理出来还没人确认的也放那里。原话原件只追加；不删除。写不进去，就把要写的内容贴在对话里。";
+  assert.ok(isStd(before));
+});

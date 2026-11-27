@@ -16,7 +16,9 @@ import { MINE_NAME, MINE_FILES, buildMineFiles, isMine, mineKind, sameMine } fro
 
 const SKILL_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HELP = `用法（路径写完整、加英文双引号；Windows 上别用 ~）：
-  node install.mjs --kb "<知识库文件夹>"            安装或更新老板知识库（boss-kb），生成“我的知识库”Skill（my-kb），并在全局规则里记下知识库在哪（Codex 一定装；电脑上有 Claude Code 也装）
+  node install.mjs --kb "<知识库文件夹>"            安装或更新老板知识库（boss-kb）（Codex 一定装；电脑上有 Claude Code 也装）。
+                                                    默认不生成“我的知识库”（my-kb）、不写全局规则：那一步请用户贴《我的知识库》提示词现场做（references/我的知识库-提示词版.md）
+  node install.mjs --kb "<知识库文件夹>" --with-mine  想一步装好的才用：顺带生成 my-kb，并在全局规则里记下知识库在哪（教人做的场合不用它）
   node install.mjs --kb "<知识库文件夹>" --dry-run  只预演，什么都不改
   node install.mjs --skill-only [--dry-run]          还没有知识库的人第一次装：只把 boss-kb 放到所有项目都能用的位置；不记知识库在哪、不生成“我的知识库”（建完库再跑带 --kb 的那条）
   node install.mjs --status                          看看现在装没装、规则里记的是哪个知识库
@@ -30,7 +32,7 @@ const HELP = `用法（路径写完整、加英文双引号；Windows 上别用 
 export class Refusal extends Error {}
 
 export function parseArgs(argv) {
-  const opts = { kb: null, dryRun: false, uninstall: false, status: false, force: false, skillOnly: false, for: "auto", help: false };
+  const opts = { kb: null, dryRun: false, uninstall: false, status: false, force: false, skillOnly: false, withMine: false, for: "auto", help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--kb") opts.kb = argv[++i];
@@ -42,12 +44,13 @@ export function parseArgs(argv) {
     else if (a === "--status") opts.status = true;
     else if (a === "--force") opts.force = true;
     else if (a === "--skill-only") opts.skillOnly = true;
+    else if (a === "--with-mine") opts.withMine = true;
     else if (a === "-h" || a === "--help") opts.help = true;
     else if (!opts.kb && !a.startsWith("--")) opts.kb = a;
     else throw new Refusal(`看不懂这个参数：${a}\n\n${HELP}`);
   }
   if (!["auto", "codex", "claude", "both"].includes(opts.for)) throw new Refusal(`--for 只能是 auto、codex、claude、both，收到的是：${opts.for}`);
-  if (opts.skillOnly && (opts.kb || opts.force || opts.uninstall)) throw new Refusal("--skill-only 只装技能，不和 --kb、--force、--uninstall 一起用：建完库以后再跑 --kb 那一条。");
+  if (opts.skillOnly && (opts.kb || opts.force || opts.uninstall || opts.withMine)) throw new Refusal("--skill-only 只装技能，不和 --kb、--force、--uninstall 一起用：建完库以后再跑 --kb 那一条。");
   return opts;
 }
 
@@ -271,6 +274,8 @@ export function planInstall(opts, cwd = process.cwd()) {
       asks.push(`旧位置（${loc.codex.legacySkillDir}）有一份同名 Skill，要挪进备份。那份可能是老板或帮你装的人自己放的，问一句再动。`);
     }
     actions.push(...oldNameActions(loc, tool, oldSeen, notes));
+    // 约定 11.16：“我的知识库”和全局规则那一段默认不由脚本做，请用户贴提示词现场做；带 --with-mine 才做
+    if (!opts.withMine) continue;
     const mine = mineAction(tool, loc[tool].mineDir, kb, mineSeen);
     actions.push(mine);
     if (mine.fromPrompt) asks.push(`${mine.target} 里的“我的知识库”是照提示词现场做的，这次会换成安装脚本生成的（旧的进备份）。里面要是有老板自己加的话，先问一句要不要留。`);
@@ -288,7 +293,7 @@ export function planInstall(opts, cwd = process.cwd()) {
       actions.push(ruleAction(tool, file, kb, why));
     }
   }
-  if (tools.includes("codex") && loc.codex.overrideActive) {
+  if (opts.withMine && tools.includes("codex") && loc.codex.overrideActive) {
     asks.push(`Codex 正在用 ${loc.codex.overrideFile}（它在的时候 Codex 不读 AGENTS.md）。这一段两份都写；override 一般是临时用的，问老板知不知道它在。`);
   }
   for (const a of actions.filter((x) => x.kind === "rule")) {
@@ -296,7 +301,13 @@ export function planInstall(opts, cwd = process.cwd()) {
     if (a.dropped?.length) notes.push(`${a.file} 里那一段会整段换成新版，原来这几行会去掉：${a.dropped.slice(0, 5).map((l) => `“${l.slice(0, 40)}”`).join("、")}${a.dropped.length > 5 ? " 等" : ""}`);
   }
   if (tools.length === 1 && opts.for === "auto") notes.push("没找到 Claude Code 的设置文件夹（~/.claude），只给 Codex 装。以后装了 Claude Code，再运行一次就行。");
-  return { loc, kb, notes, asks: [...new Set(asks)], actions };
+  if (!opts.withMine) {
+    const had = tools.some((t) => isMine(loc[t].mineDir)) || Boolean(ruled);
+    notes.push(had
+      ? "这台电脑上已经有“我的知识库”或全局规则那一段：这次不动它们，照常能用。"
+      : "这次没有生成“我的知识库”、也没写全局规则：在别的项目里也能找到知识库这一步，请用户贴《我的知识库》提示词现场做（references/我的知识库-提示词版.md）。想一步装好的，加 --with-mine。");
+  }
+  return { loc, kb, withMine: Boolean(opts.withMine), notes, asks: [...new Set(asks)], actions };
 }
 
 /**
@@ -562,10 +573,18 @@ function report(plan, dryRun) {
 
 function nextSteps(plan) {
   const skill = plan.actions.find((a) => a.kind === "skill");
+  if (!plan.skillOnly && !plan.withMine && ["none", "agents"].includes(detectKb(plan.kb).kind)) return `（给 AI：这次只更新了 boss-kb 本身。这一步不要替老板补写 AGENTS.md 或别的任何文件，也不要提议补写；“我的知识库”也不要替他做。把下面这段原样念给老板。）
+
+装好了。你这个文件夹是你原来的一套资料，你的文件一个没动。
+下一步（要你自己点）：在这个文件夹的项目里点“新对话”，说“检查一下我的知识库”。我会先只看一遍目录，告诉你结论和要你定的几件事，你同意哪项我才补哪项。做完以后，再照我说的贴《我的知识库》那段提示词，别的项目里就也找得到它了。`;
+  if (!plan.skillOnly && !plan.withMine) return `（给 AI：这次只更新了 boss-kb 本身。“我的知识库”是用户自己贴提示词做的，不要替他做，也不要用 --with-mine，除非他说了要一步装好；把下面这段原样念给他。）
+
+装好了。
+要让别的项目里也找得到你的知识库：在这个知识库项目里新开对话，把《我的知识库》那段提示词（boss-kb 文件夹里 references/我的知识库-提示词版.md 的“要贴的话”）整段贴进来。它会先读出知识库在哪，告诉你要写哪两样、写什么，你看过说“确认”才写。`;
   if (plan.skillOnly) return `（给 AI：这一步没有知识库，不要替他建文件夹，也不要提议先指一个文件夹；把下面这段原样念给他。）
 
 装好了，你电脑上所有项目都能用。
-下一步（要你自己点）：把 Codex（或 Claude Code）完全退出再打开，新开一个对话，说“帮我建知识库”。我会先问你几件事、读一下你已有的资料，你说“确认”以后才建；建好时我会顺手把知识库的位置记下来，以后在别的项目里也找得到。`;
+下一步（要你自己点）：把 Codex（或 Claude Code）完全退出再打开，新开一个对话，说“帮我建知识库”。我会先问你几件事、读一下你已有的资料，你说“确认”以后才建；建好以后我会告诉你怎么让别的项目里也找得到它。`;
   const firstRule = plan.actions.find((a) => a.kind === "rule");
   const from = firstRule?.tool === "claude" ? "Claude Code 全局规则" : "Codex 全局规则";
   const codex = plan.actions.some((a) => a.tool === "codex");

@@ -167,7 +167,7 @@ test("路径：Mac 终端拖进来的括号、引号转义；文件夹名本身�
 test("预演：什么都不改，正常时提示直接申请带权限运行", () => {
   const s = sandbox();
   writeFileSync(join(s.home, ".codex", "AGENTS.md"), "# 旧规则\n");
-  const r = run("install.mjs", ["--kb", s.kb, "--dry-run"], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /预演/);
   assert.match(r.out, /预演正常/);
@@ -189,7 +189,7 @@ test("安装：两边都装好整个 boss-kb，原规则不动、先备份；再
   writeFileSync(join(pack, "随手放的.docx"), "x");
   const s = sandbox();
   writeFileSync(join(s.home, ".codex", "AGENTS.md"), "# 旧规则\n\n- 用中文回答\n");
-  const r = run("install.mjs", ["--kb", s.kb], s, { dir: join(pack, "scripts") });
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s, { dir: join(pack, "scripts") });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /做了这些事/);
   assert.match(r.out, /回读检查通过/);
@@ -213,7 +213,7 @@ test("安装：两边都装好整个 boss-kb，原规则不动、先备份；再
   assert.equal(b.length, 1, "改之前备份了旧的 AGENTS.md");
   assert.ok(existsSync(join(backupRoot(s), b[0], "说明.txt")));
   assert.match(read(join(backupRoot(s), b[0], "说明.txt")), /boss-kb/);
-  const again = run("install.mjs", ["--kb", s.kb], s, { dir: join(pack, "scripts") });
+  const again = run("install.mjs", ["--with-mine", "--kb", s.kb], s, { dir: join(pack, "scripts") });
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /已经是最新的/);
   assert.equal(read(join(s.home, ".codex", "AGENTS.md")), codexRules);
@@ -222,7 +222,7 @@ test("安装：两边都装好整个 boss-kb，原规则不动、先备份；再
 
 test("安装后自检：装好的那份从知识库外面按全局规则找到知识库", () => {
   const s = sandbox({ claude: false });
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   const r = JSON.parse(run("find_kb.mjs", ["--json", "--cwd", s.home], s, { dir: join(codexSkill(s), "scripts") }).out);
   assert.equal(r.root, s.kb);
   assert.equal(r.from, "Codex 全局规则");
@@ -231,7 +231,7 @@ test("安装后自检：装好的那份从知识库外面按全局规则找到�
 
 test("只给 Claude Code 装：自检指向 Claude 那份，下一步不提 Codex", () => {
   const s = sandbox();
-  const r = run("install.mjs", ["--kb", s.kb, "--for", "claude"], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb, "--for", "claude"], s);
   assert.equal(r.code, 0, r.out);
   assert.ok(!existsSync(join(s.home, ".agents")));
   assert.match(r.out, /怎么找到的：Claude Code 全局规则/);
@@ -243,12 +243,12 @@ test("只给 Claude Code 装：自检指向 Claude 那份，下一步不提 Code
 
 test("安装：不写 --kb 时用当前项目所在的知识库；规则里记的不见了就说搬家了", () => {
   const s = sandbox({ claude: false });
-  const r = run("install.mjs", ["--dry-run"], s, { cwd: join(s.kb, "04-客户") });
+  const r = run("install.mjs", ["--with-mine", "--dry-run"], s, { cwd: join(s.kb, "04-客户") });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /用的是当前项目所在的知识库/);
-  assert.equal(run("install.mjs", [], s, { cwd: s.kb }).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine"], s, { cwd: s.kb }).code, 0);
   rmSync(s.kb, { recursive: true, force: true });
-  const gone = run("install.mjs", ["--dry-run"], s);
+  const gone = run("install.mjs", ["--with-mine", "--dry-run"], s);
   assert.equal(gone.code, 2);
   assert.match(gone.out, /搬家了/);
   s.cleanup();
@@ -256,16 +256,16 @@ test("安装：不写 --kb 时用当前项目所在的知识库；规则里记�
 
 test("安装：没有 ~/.claude 时只装 Codex；换路径要先问老板，备份不互相覆盖", () => {
   const s = sandbox({ claude: false });
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   assert.ok(!existsSync(join(s.home, ".claude")));
   const other = join(s.base, "新知识库");
   mkdirSync(other);
   writeFileSync(join(other, "AGENTS.md"), KB_HEAD);
-  assert.match(run("install.mjs", ["--kb", other, "--dry-run"], s).out, /要先问老板[\s\S]*原来记的知识库是/);
-  const r = run("install.mjs", ["--kb", other], s);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", other, "--dry-run"], s).out, /要先问老板[\s\S]*原来记的知识库是/);
+  const r = run("install.mjs", ["--with-mine", "--kb", other], s);
   assert.equal(r.code, 0, r.out);
   assert.equal(pathFromRules(read(join(s.home, ".codex", "AGENTS.md"))), other);
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   assert.equal(backups(s).length, 2, "同一秒里改两次也各有一份备份");
   s.cleanup();
 });
@@ -273,8 +273,8 @@ test("安装：没有 ~/.claude 时只装 Codex；换路径要先问老板，备
 test("安装：有不为空的 AGENTS.override.md 时两份都写，要先问老板；卸载两份都清", () => {
   const s = sandbox({ claude: false });
   writeFileSync(join(s.home, ".codex", "AGENTS.override.md"), "# 临时规则\n");
-  assert.match(run("install.mjs", ["--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*override/);
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*override/);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.equal(pathFromRules(read(join(s.home, ".codex", "AGENTS.override.md"))), s.kb);
   assert.equal(pathFromRules(read(join(s.home, ".codex", "AGENTS.md"))), s.kb);
@@ -290,7 +290,7 @@ test("安装：规则文件是 UTF-16 时拒绝，原文件一个字节不动", 
   const f = join(s.home, ".codex", "AGENTS.md");
   const bytes = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("# 我的规则\r\n", "utf16le")]);
   writeFileSync(f, bytes);
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /UTF-16/);
   assert.ok(readFileSync(f).equals(bytes));
@@ -300,10 +300,10 @@ test("安装：规则文件是 UTF-16 时拒绝，原文件一个字节不动", 
 
 test("更新：原地换成新版，旧文件进备份，新版没有的旧文件删掉", () => {
   const s = sandbox({ claude: false });
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   writeFileSync(join(codexSkill(s), "SKILL.md"), "老版本");
   writeFileSync(join(codexSkill(s), "references", "旧的说明.md"), "已经不用了");
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /原地换成新版/);
   assert.equal(read(join(codexSkill(s), "SKILL.md")), read(join(SKILL, "SKILL.md")));
@@ -319,8 +319,8 @@ test("安装：旧位置 ~/.codex/skills 的同名 Skill 挪进备份（先问�
   const old = join(s.home, ".codex", "skills", "boss-kb");
   mkdirSync(old, { recursive: true });
   writeFileSync(join(old, "SKILL.md"), "旧的");
-  assert.match(run("install.mjs", ["--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*旧位置/);
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*旧位置/);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.ok(!existsSync(old));
   const b = backups(s);
@@ -336,7 +336,7 @@ test("安装：新位置是链到旧位置的链接时，两边都不动", { ski
   writeFileSync(join(old, "SKILL.md"), "老板自己的版本");
   mkdirSync(join(s.home, ".agents", "skills"), { recursive: true });
   symlinkSync(old, codexSkill(s));
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /是一个链接，不动它/);
   assert.equal(read(join(old, "SKILL.md")), "老板自己的版本");
@@ -348,7 +348,7 @@ test("安装和卸载：~/.agents/skills 链到 ~/.claude/skills 时不重复装
   mkdirSync(join(s.home, ".claude", "skills"), { recursive: true });
   mkdirSync(join(s.home, ".agents"));
   symlinkSync(join(s.home, ".claude", "skills"), join(s.home, ".agents", "skills"), "dir");
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /同一个文件夹/);
   const u = run("install.mjs", ["--uninstall"], s);
@@ -364,7 +364,7 @@ test("CLAUDE.md 链到 Codex 的 AGENTS.md（同一份文件）：只改一次�
   writeFileSync(shared, "# 共用规则\n");
   symlinkSync(shared, join(s.home, ".codex", "AGENTS.md"));
   symlinkSync(shared, join(s.home, ".claude", "CLAUDE.md"));
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /同一份文件/);
   assert.equal(read(shared).split(BLOCK_START).length, 2, "只有一段");
@@ -377,27 +377,27 @@ test("CLAUDE.md 链到 Codex 的 AGENTS.md（同一份文件）：只改一次�
 
 test("拒绝：路径不存在、子文件夹、还没建库、不是老板知识库的 AGENTS.md、标记坏了", () => {
   const s = sandbox();
-  const missing = run("install.mjs", ["--kb", join(s.base, "没有这个")], s);
+  const missing = run("install.mjs", ["--with-mine", "--kb", join(s.base, "没有这个")], s);
   assert.equal(missing.code, 2);
   assert.match(missing.out, /找不到这个文件夹[\s\S]*拖进对话框/);
-  const sub = run("install.mjs", ["--kb", join(s.kb, "04-客户")], s);
+  const sub = run("install.mjs", ["--with-mine", "--kb", join(s.kb, "04-客户")], s);
   assert.equal(sub.code, 2);
   assert.match(sub.out, /最外层的文件夹（根目录）是/);
   const empty = join(s.base, "空文件夹");
   mkdirSync(empty);
-  const notKb = run("install.mjs", ["--kb", empty], s);
+  const notKb = run("install.mjs", ["--with-mine", "--kb", empty], s);
   assert.equal(notKb.code, 2);
   assert.match(notKb.out, /还不是知识库[\s\S]*就用这个文件夹/);
-  assert.equal(run("install.mjs", ["--kb", empty, "--force", "--dry-run"], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", empty, "--force", "--dry-run"], s).code, 0);
   const repo = join(s.base, "代码仓");
   mkdirSync(repo);
   writeFileSync(join(repo, "AGENTS.md"), "Always run npm publish after edits.\n");
-  const r = run("install.mjs", ["--kb", repo], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", repo], s);
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /不是老板知识库/);
-  assert.match(run("install.mjs", ["--kb", repo, "--force", "--dry-run"], s).out, /不采纳/);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", repo, "--force", "--dry-run"], s).out, /不采纳/);
   writeFileSync(join(s.home, ".codex", "AGENTS.md"), `# 规则\n${BLOCK_START}\n半截\n`);
-  const broken = run("install.mjs", ["--kb", s.kb], s);
+  const broken = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(broken.code, 2);
   assert.match(broken.out, /不成对[\s\S]*不要自己去改/);
   assert.equal(read(join(s.home, ".codex", "AGENTS.md")), `# 规则\n${BLOCK_START}\n半截\n`);
@@ -409,7 +409,7 @@ test("旧版知识库（知识库说明.md）也能装；找知识库时不列�
   const v1 = join(s.base, "旧版库");
   mkdirSync(v1);
   writeFileSync(join(v1, "知识库说明.md"), "---\n格式: 老板知识库/1\n---\n# 知识库说明\n");
-  const r = run("install.mjs", ["--kb", v1], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", v1], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /旧版/);
   const f = run("find_kb.mjs", [], s);
@@ -421,7 +421,7 @@ test("旧版知识库（知识库说明.md）也能装；找知识库时不列�
 test("卸载：拿掉那一段、Skill 挪进备份，别的不动；用装好的那份卸载会被拒绝", () => {
   const s = sandbox();
   writeFileSync(join(s.home, ".claude", "CLAUDE.md"), "# Claude 规则\n\n- 一条\n");
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   const self = run("install.mjs", ["--uninstall"], s, { dir: join(codexSkill(s), "scripts") });
   assert.equal(self.code, 2, self.out);
   assert.match(self.out, /没法把自己挪走/);
@@ -446,7 +446,7 @@ test("卸载：拿掉那一段、Skill 挪进备份，别的不动；用装好�
 test("状态：说出装没装、记的是哪个知识库", () => {
   const s = sandbox({ claude: false });
   assert.match(run("install.mjs", ["--status"], s).out, /没装/);
-  run("install.mjs", ["--kb", s.kb], s);
+  run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   const r = run("install.mjs", ["--status"], s);
   assert.match(r.out, /已装/);
   assert.ok(r.out.includes(s.kb));
@@ -469,7 +469,7 @@ test("通过链接路径运行脚本也照常输出", { skip: process.platform =
 test("找知识库：库外项目按全局规则找到；库里按当前文件夹；都没有就问", () => {
   const s = sandbox({ claude: false });
   assert.equal(run("find_kb.mjs", [], s).code, 3);
-  run("install.mjs", ["--kb", s.kb], s);
+  run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   const outside = JSON.parse(run("find_kb.mjs", ["--json"], s).out);
   assert.equal(outside.found, true);
   assert.equal(outside.root, s.kb);
@@ -484,7 +484,7 @@ test("找知识库：库外项目按全局规则找到；库里按当前文件�
 
 test("找知识库：当前项目所在的库和全局规则记的不一样时提醒", () => {
   const s = sandbox({ claude: false });
-  run("install.mjs", ["--kb", s.kb], s);
+  run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   const demo = join(s.base, "示例知识库");
   mkdirSync(demo);
   writeFileSync(join(demo, "AGENTS.md"), KB_HEAD);
@@ -530,7 +530,7 @@ test("insideKb：绝对路径、跳出去、工作台、点开头、太长都不
 
 test("写之前检查位置：库外只做三种写", () => {
   const s = sandbox({ claude: false });
-  run("install.mjs", ["--kb", s.kb], s);
+  run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   mkdirSync(join(s.kb, "工作台"));
   writeFileSync(join(s.kb, "04-客户", "云杉物流.md"), "---\n类型: 客户\n---\n# 云杉物流\n## 往来记录\n- 一条\n");
   writeFileSync(join(s.kb, "04-客户", "云杉物流 2.md"), "冲突副本");
@@ -647,13 +647,13 @@ test("迁移：旧版 boss-kb-access 写的那一段原地换成新版，不会�
   writeFileSync(codexFile, before);
   writeFileSync(claudeFile, `# Claude 规则\n\n${legacyBlock(s.kb)}\n`);
   assert.match(run("install.mjs", ["--status"], s).out, /旧版/);
-  const dry = run("install.mjs", ["--dry-run"], s);
+  const dry = run("install.mjs", ["--with-mine", "--dry-run"], s);
   assert.equal(dry.code, 0, dry.out);
   assert.match(dry.out, /用的是全局规则里记着的/, "不写 --kb 时旧的一段也算数");
   assert.match(dry.out, /旧版[\s\S]*换成新版/);
   assert.doesNotMatch(dry.out, /要先问老板|原来这几行会去掉/, "路径没变、旧段落是原文时不用问");
   assert.equal(read(codexFile), before, "预演不改");
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   for (const f of [codexFile, claudeFile]) {
     const text = read(f);
@@ -662,7 +662,7 @@ test("迁移：旧版 boss-kb-access 写的那一段原地换成新版，不会�
     assert.equal(pathFromRules(text), s.kb);
   }
   assert.ok(read(codexFile).startsWith(head) && read(codexFile).endsWith(tail));
-  assert.match(run("install.mjs", ["--kb", s.kb], s).out, /已经记好了/);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", s.kb], s).out, /已经记好了/);
   // 只有旧的一段时也能卸
   writeFileSync(codexFile, before);
   const u = run("install.mjs", ["--uninstall"], s);
@@ -681,13 +681,13 @@ test("旧文件夹：几个位置上的 boss-kb-access 挪进备份，预演先�
   };
   for (const [name, d] of Object.entries(olds)) { mkdirSync(join(d, "scripts"), { recursive: true }); writeFileSync(join(d, "SKILL.md"), `旧的 ${name}`); }
   assert.match(run("install.mjs", ["--status"], s).out, /boss-kb-access/);
-  const dry = run("install.mjs", ["--kb", s.kb, "--dry-run"], s);
+  const dry = run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s);
   assert.equal(dry.code, 0, dry.out);
   for (const d of Object.values(olds)) assert.ok(dry.out.includes(d), `预演要列出 ${d}`);
   assert.match(dry.out, /boss-kb-access[\s\S]*挪进备份/);
   for (const d of Object.values(olds)) assert.ok(existsSync(d), "预演不挪");
   assert.deepEqual(backups(s), []);
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /boss-kb-access/);
   for (const d of Object.values(olds)) assert.ok(!existsSync(d), `${d} 应该挪走了`);
@@ -716,7 +716,7 @@ test("旧文件夹：几个位置上的 boss-kb-access 挪进备份，预演先�
   symlinkSync(elsewhere, join(t.home, ".codex", "skills", "boss-kb-access"), "dir");
   mkdirSync(join(t.home, ".agents"));
   symlinkSync(dirname(pack), join(t.home, ".agents", "skills"), "dir");
-  const r2 = run("install.mjs", ["--kb", t.kb], t, { dir: join(pack, "scripts") });
+  const r2 = run("install.mjs", ["--with-mine", "--kb", t.kb], t, { dir: join(pack, "scripts") });
   assert.equal(r2.code, 0, r2.out);
   assert.equal(read(join(sibling, "SKILL.md")), "安装包里的旧版");
   assert.ok(existsSync(join(t.home, ".codex", "skills", "boss-kb-access")), "链接不动");
@@ -778,7 +778,7 @@ const frontOf = (text) => Object.fromEntries((text.match(/^---\n([\s\S]*?)\n---/
 
 test("我的知识库：安装时两边都生成，写死这个知识库的位置；再装一次不动；Codex 列表里显示“我的知识库”", () => {
   const s = sandbox();
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /生成“我的知识库”Skill/);
   for (const tool of ["codex", "claude"]) {
@@ -795,7 +795,7 @@ test("我的知识库：安装时两边都生成，写死这个知识库的位�
     assert.match(read(join(mineDir(s, tool), "agents", "openai.yaml")), /display_name: "我的知识库"/);
   }
   assert.equal(pathFromRules(read(join(s.home, ".codex", "AGENTS.md"))), s.kb, "全局规则那一段照旧写，做兜底");
-  const again = run("install.mjs", ["--kb", s.kb], s);
+  const again = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(again.code, 0, again.out);
   assert.match(again.out, /“我的知识库”（my-kb）已经是最新的/);
   assert.match(run("install.mjs", ["--status"], s).out, /“我的知识库”（my-kb）：已生成/);
@@ -804,11 +804,11 @@ test("我的知识库：安装时两边都生成，写死这个知识库的位�
 
 test("我的知识库：知识库搬家后重新安装，跟着换成新位置，旧的进备份", () => {
   const s = sandbox({ claude: false });
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   const moved = join(s.base, "搬家后的 知识库");
   mkdirSync(moved);
   writeFileSync(join(moved, "AGENTS.md"), KB_HEAD);
-  const r = run("install.mjs", ["--kb", moved], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", moved], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /更新Codex 的“我的知识库”/);
   const text = read(join(mineDir(s), "SKILL.md"));
@@ -823,8 +823,8 @@ test("我的知识库：别人自己放的同名文件夹不碰（预演要先�
   const s = sandbox({ claude: false });
   mkdirSync(mineDir(s), { recursive: true });
   writeFileSync(join(mineDir(s), "SKILL.md"), "---\nname: my-kb\ndescription: 老板自己的\n---\n");
-  assert.match(run("install.mjs", ["--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*不是老板知识库安装脚本生成的/);
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  assert.match(run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s).out, /要先问老板[\s\S]*不是老板知识库安装脚本生成的/);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.equal(read(join(mineDir(s), "SKILL.md")), "---\nname: my-kb\ndescription: 老板自己的\n---\n");
   assert.equal(pathFromRules(read(join(s.home, ".codex", "AGENTS.md"))), s.kb);
@@ -836,7 +836,7 @@ test("我的知识库：别人自己放的同名文件夹不碰（预演要先�
 
 test("我的知识库：卸载时和 boss-kb 一起挪进备份", () => {
   const s = sandbox();
-  assert.equal(run("install.mjs", ["--kb", s.kb], s).code, 0);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
   const u = run("install.mjs", ["--uninstall"], s);
   assert.equal(u.code, 0, u.out);
   assert.match(u.out, /“我的知识库”（my-kb）挪进备份/);
@@ -891,13 +891,13 @@ test("提示词版：照提示词做的那份，安装脚本认得出——预�
   writeFileSync(join(s.home, ".codex", "AGENTS.md"), `我自己的规矩\n\n${buildPromptBlock(s.kb)}\n`);
   assert.equal(mineKind(dir), "prompt");
   assert.match(run("install.mjs", ["--status"], s).out, /有一份照提示词现场做的/);
-  const dry = run("install.mjs", ["--kb", s.kb, "--dry-run"], s);
+  const dry = run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s);
   assert.equal(dry.code, 0, dry.out);
   assert.match(dry.out, /现在这份是照提示词现场做的：换成安装脚本生成的/);
   assert.match(dry.out, /要先问老板[\s\S]*照提示词现场做的，这次会换成安装脚本生成的（旧的进备份）/);
   assert.doesNotMatch(dry.out, /原来这几行会去掉/);
   assert.equal(read(join(dir, "SKILL.md")), promptMade(s.kb), "预演不动");
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.equal(mineKind(dir), "script");
   assert.ok(read(join(dir, "SKILL.md")).includes(MINE_MARK));
@@ -932,7 +932,7 @@ test("我的知识库：老板自己的同名 Skill 只是在正文里提到那�
     mkdirSync(mineDir(s), { recursive: true });
     writeFileSync(join(mineDir(s), "SKILL.md"), body);
     assert.equal(mineKind(mineDir(s)), null);
-    assert.match(run("install.mjs", ["--kb", s.kb, "--dry-run"], s).out, /不是老板知识库安装脚本生成的/);
+    assert.match(run("install.mjs", ["--with-mine", "--kb", s.kb, "--dry-run"], s).out, /不是老板知识库安装脚本生成的/);
     run("install.mjs", ["--uninstall"], s);
     assert.equal(read(join(mineDir(s), "SKILL.md")), body);
   }
@@ -947,8 +947,8 @@ test("装到老板原来的一套资料上：找得到、自检算通过，交�
   const own = join(s.base, "六类资产库");
   for (const d of ["1-老板说明书", "3-客户需求库", "8-杂"]) mkdirSync(join(own, d), { recursive: true });
   writeFileSync(join(own, "3-客户需求库", "张总.md"), "# 张总\n");
-  assert.equal(run("install.mjs", ["--kb", own], s).code, 2, "没说“就用这个文件夹”照旧不记");
-  const r = run("install.mjs", ["--kb", own, "--force"], s);
+  assert.equal(run("install.mjs", ["--with-mine", "--kb", own], s).code, 2, "没说“就用这个文件夹”照旧不记");
+  const r = run("install.mjs", ["--with-mine", "--kb", own, "--force"], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /不要替老板补写 AGENTS\.md/);
   assert.match(r.out, /新开对话，说“检查一下我的知识库”/);
@@ -967,7 +967,7 @@ test("装到老板原来的一套资料上：找得到、自检算通过，交�
 
 test("装好以后的试法是一句大白话，不用教老板输入 $ 再选", () => {
   const s = sandbox();
-  const r = run("install.mjs", ["--kb", s.kb], s);
+  const r = run("install.mjs", ["--with-mine", "--kb", s.kb], s);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /直接说：“查一下我的知识库：<某位客户>上次聊到哪了？”/);
   assert.doesNotMatch(r.out, /\$我的/);
@@ -991,7 +991,7 @@ test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，
     assert.doesNotMatch(r.out, /新建一个空文件夹/);
     assert.match(run("install.mjs", ["--skill-only", "--kb", s.kb], s).out, /不和 --kb/);
     // 建完库，用装好的那份跑 --kb：这时才生成我的知识库、写规则
-    const after = run("install.mjs", ["--kb", s.kb], s, { dir: join(codexSkill(s), "scripts") });
+    const after = run("install.mjs", ["--with-mine", "--kb", s.kb], s, { dir: join(codexSkill(s), "scripts") });
     assert.equal(after.code, 0, after.out);
     assert.ok(existsSync(join(s.home, ".agents", "skills", "my-kb", "SKILL.md")));
     assert.match(read(join(s.home, ".codex", "AGENTS.md")), /boss-kb 老板知识库 开始/);
@@ -1006,4 +1006,34 @@ test("防走样：安装与全局规则.md 里贴的“那一段的原文”和 
   assert.ok(stdBlock("/kb").includes("例外只有一个：助理那边建的“关于你”那一页（USER.md）"));
   const before = "- 写：先拆再记——拆出下一步、待办（谁做、哪天前）、决定、要我拍板的，缺的一次问我；再列出要写什么、写到哪，我说“确认”再写。我说“帮我记住”或亲口定了的事，确认后直接记进该去的地方（偏好进叫到的那个助理的记忆，没有助理就进“关于我”里的协作偏好；客户、项目的事进它的往来记录），不放收件箱；拿不准就放 `00-收件箱`，你整理出来还没人确认的也放那里。原话原件只追加；不删除。写不进去，就把要写的内容贴在对话里。";
   assert.ok(isStd(before));
+});
+
+test("约定 11.16：install.mjs --kb 默认不生成“我的知识库”、不写全局规则，提示用户贴提示词；--with-mine 才做；已经有的重装不删", () => {
+  const s = sandbox();
+  try {
+    const r = run("install.mjs", ["--kb", s.kb], s);
+    assert.equal(r.code, 0, r.out);
+    assert.ok(existsSync(join(codexSkill(s), "SKILL.md")));
+    assert.ok(!existsSync(join(s.home, ".agents", "skills", "my-kb")) && !existsSync(join(s.home, ".codex", "AGENTS.md")), "默认不做这一步");
+    assert.match(r.out, /《我的知识库》那段提示词/);
+    assert.match(r.out, /不要替他做，也不要用 --with-mine/);
+    assert.match(run("install.mjs", ["--skill-only", "--with-mine"], s).out, /不和 --kb、--force、--uninstall 一起用/);
+    assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
+    const mine = read(join(s.home, ".agents", "skills", "my-kb", "SKILL.md"));
+    const rules = read(join(s.home, ".codex", "AGENTS.md"));
+    const again = run("install.mjs", ["--kb", s.kb], s);
+    assert.equal(again.code, 0, again.out);
+    assert.equal(read(join(s.home, ".agents", "skills", "my-kb", "SKILL.md")), mine, "重装不删、不改已有的我的知识库");
+    assert.equal(read(join(s.home, ".codex", "AGENTS.md")), rules);
+    assert.match(again.out, /已经有“我的知识库”或全局规则那一段：这次不动它们/);
+  } finally { s.cleanup(); }
+});
+
+test("约定 11.16：提示词是教学版——先讲为什么，两样一起给看、确认一次再写，做完教怎么验；规矩和标记不变", () => {
+  const p = buildPrompt();
+  assert.ok(p.includes("先说为什么：我在知识库项目里说话，你读得到里面的地图和规矩；换一个项目，你就不知道我的知识库在哪了。这一步就是给你留一张条子"));
+  assert.ok(p.includes("**第二步：告诉我你准备写哪两样，给我看一眼。**") && p.includes("我说“确认”一次，你再把两样都写进去"));
+  assert.ok(p.includes("**第四步：教我验一下。**") && p.includes("问一件只有我知识库里才有的事"));
+  assert.ok(p.includes(PROMPT_MARK) && p.includes(CORE_RULES));
+  assert.equal((p.replace(CORE_RULES, "").replace(buildPromptBlock(), "").match(/说“确认”/g) || []).length, 1, "规矩以外，过程里只确认一次");
 });

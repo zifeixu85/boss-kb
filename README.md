@@ -83,8 +83,8 @@ node "$HOME/.agents/skills/boss-kb/scripts/install.mjs" --kb "<你的知识库�
 
 ## 现在的状态
 
-- 版本：`老板知识库/2 2026-10-12`。
-- 脚本只用 Node 自带功能，自动测试 313 项：`node --test scripts/tests/*.test.mjs`。
+- 版本：3.0.0（写在 SKILL.md 开头的 metadata.version，每次发包涨：修补涨第三位，加功能涨第二位，知识库格式变了涨第一位；现在的知识库格式是 `老板知识库/3`）。作者 A梦 (ameng)，Apache-2.0，自由使用和分享，请保留署名。
+- 脚本只用 Node 自带功能，自动测试 314 项：`node --test scripts/tests/*.test.mjs`。
 - 用虚构老板的资料从头模拟建库，测过多轮。**真人老板、Windows、干净电脑都还没实测**；用到的问题欢迎提 issue。
 
 ## 搭配使用

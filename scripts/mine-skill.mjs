@@ -10,6 +10,8 @@ export const MINE_NAME = "my-kb";
 export const MINE_MARK = "<!-- 由老板知识库（boss-kb）的安装脚本生成。知识库搬家后重新运行安装，这里会跟着改；不要手改，自己的规矩写进全局规则标记外面 -->";
 export const MINE_FILES = ["SKILL.md", "agents/openai.yaml"];
 /** 不用安装脚本、照提示词让 AI 当场做出来的那一份（见 buildPrompt）带这行标记：安装脚本认得它，问过老板以后可以换成自己生成的 */
+/** “我的知识库”里标记下面那一行署名（约定：每个技能带作者、仓库；放在标记下面，不影响触发和认法） */
+export const MINE_ATTRIBUTION = "由老板知识库（boss-kb）的做法生成 · 作者 A梦 (ameng) · https://github.com/zifeixu85/boss-kb";
 export const PROMPT_MARK = "<!-- 我的知识库｜照提示词现场生成。以后用老板知识库（boss-kb）的安装脚本装，会先问我、备份这份，再换成它生成的 -->";
 
 /**
@@ -53,6 +55,8 @@ description: ${JSON.stringify(description)}
 ---
 
 ${MINE_MARK}
+
+${MINE_ATTRIBUTION}
 
 # 我的知识库
 
@@ -226,6 +230,8 @@ export function buildPrompt() {
 1. 开头两行 \`---\` 之间写两项：\`name: my-kb\`；\`description:\` 写“我的知识库在 <完整路径>。我提到知识库、查库、我的资料、我的笔记、我以前怎么说的，问到我的客户、项目、产品、报价、做法（某某上次聊到哪了、这个项目现在什么情况），或者说记到知识库、沉淀一下、同步进度的时候用它：按登记找、带出处回答；写回之前先列计划，等我说确认。”
 2. 下面这一行原样抄：
    \`${PROMPT_MARK}\`
+   再空一行，原样抄这一行署名：
+   ${MINE_ATTRIBUTION}
 3. 按我的情况写两小段：我的知识库在哪（完整路径；和全局规则里记的不一样时，以全局规则为准）；我的资料怎么分（把第一步看到的写成一张小表，每块一行：放什么、在哪个文件夹）。表下面加一句：“这张表是 <今天的日期> 照目录写的，以知识库里的登记为准。”
 4. 规矩，原样抄进去，一个字不要改：
 

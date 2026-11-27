@@ -1037,3 +1037,20 @@ test("约定 11.16：提示词是教学版——先讲为什么，两样一起�
   assert.ok(p.includes(PROMPT_MARK) && p.includes(CORE_RULES));
   assert.equal((p.replace(CORE_RULES, "").replace(buildPromptBlock(), "").match(/说“确认”/g) || []).length, 1, "规矩以外，过程里只确认一次");
 });
+
+test("署名和版本：SKILL.md 开头有 metadata（作者、版本、仓库、许可），README 写的版本和它一样；我的知识库里带署名，认法不变", () => {
+  const skill = read(join(REAL_SKILL, "SKILL.md"));
+  const head = skill.split("\n---\n")[0];
+  assert.match(head, /\nmetadata:\n  author: A梦 \(ameng\)\n  version: "(\d+\.\d+\.\d+)"\n  homepage: https:\/\/github\.com\/zifeixu85\/boss-kb\n  license: Apache-2\.0$/);
+  const version = head.match(/version: "([^"]+)"/)[1];
+  assert.ok(read(join(REAL_SKILL, "README.md")).includes(`- 版本：${version}（`), "README 的版本跟着 SKILL.md");
+  assert.match(skill, /\n# 老板知识库\n\n作者：A梦 \(ameng\) · Apache-2\.0 · 自由使用和分享，请保留署名 · 仓库 https:\/\/github\.com\/zifeixu85\/boss-kb\n/);
+  const s = sandbox();
+  try {
+    assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
+    const dir = join(s.home, ".agents", "skills", "my-kb");
+    assert.ok(read(join(dir, "SKILL.md")).includes(`${MINE_MARK}\n\n由老板知识库（boss-kb）的做法生成 · 作者 A梦 (ameng) · https://github.com/zifeixu85/boss-kb\n`));
+    assert.equal(mineKind(dir), "script", "标记还是正文第一行");
+  } finally { s.cleanup(); }
+  assert.ok(buildPrompt().includes("原样抄这一行署名：\n   由老板知识库（boss-kb）的做法生成 · 作者 A梦 (ameng)"));
+});

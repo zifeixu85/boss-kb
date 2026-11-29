@@ -37,7 +37,8 @@ test('新库三条路都带根导航，按实际关注类型和报告位置带�
     write(root, '助理/花名册.md', '# 花名册\n');
     runInitNew(root, { how, focus: '学员|11-学员|在读=进行中', date: '2026-12-09' });
     const text = read(root, 'README.md');
-    for (const s of ['从哪开始', '01-关于我', '02-项目', '11-学员', '99-原始材料', '[[报告|报告]]', 'AGENTS.md', '知识库档案.md']) assert.ok(text.includes(s), s);
+    for (const s of ['从哪开始', '01-关于我', '02-项目', '11-学员', '99-原始材料', '[报告](报告)', 'AGENTS.md', '知识库档案.md']) assert.ok(text.includes(s), s);
+    assert.ok(!text.includes('[['), '根导航用普通链接，指文件夹也不会被检查报成断链');
     assert.doesNotMatch(text, /10-客户|状态对照|\| 是什么 \| 在哪 \|/);
     assert.deepEqual(checkKnowledgeBase(root).errors, []);
     write(root, 'README.md', '# 我自己的导航\n原文。\n');

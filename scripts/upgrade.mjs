@@ -70,13 +70,15 @@ export const emptyReadme = (key) => { const r = EMPTY_README[key]; return r ? `#
 /** 根目录给人看的导航。规矩和登记仍在原处，这里只带路。 */
 export function rootReadme(plan) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p.path]));
-  const link = (label, path) => `- [[${path.replace(/\.md$|\/$/g, "")}|${label}]]`;
+  // 普通 Markdown 链接：指文件夹也能点开，哪种结构的库都过得了检查（双链指文件夹会被报成断链）
+  const href = (path) => (/\s/.test(path) ? `<${path}>` : path);
+  const link = (label, path) => `- [${label}](${href(path)})`;
   const focus = plan.classes.filter((c) => c.state !== "没有" || c.count).flatMap((c) => c.folder === "."
     ? [...new Set(c.patterns.map((p) => p.split("/")[0]))].map((f) => link(`${c.type}：${f}`, `${f}/`))
     : [link(c.type === "项目" ? "在办的事" : c.type, `${c.folder}/`)]);
   return `# 我的知识库\n\n这里放着关于我、在办的事和做事用的资料。人可以从这里找，AI 按登记找。\n\n## 从哪开始\n\n第一次来，先看关于我；要推进一件事，就到下面对应的入口。想接着补资料，跟 AI 说“继续建库”。\n\n## 主要入口\n\n${[
     link("关于我", pos.关于我), ...focus, link("原件", pos.原件), link("报告", pos.报告),
-  ].join("\n")}\n\n## 规矩和登记\n\n- [[AGENTS|AGENTS.md]]：AI 的工作规矩。\n- [[${(plan.profileTarget || ROOT_PROFILE).replace(/\.md$/, "")}|${plan.profileTarget || ROOT_PROFILE}]]：各样东西放在哪、每类怎么认的登记表。\n`;
+  ].join("\n")}\n\n## 规矩和登记\n\n- [AGENTS.md](AGENTS.md)：AI 的工作规矩。\n- [${plan.profileTarget || ROOT_PROFILE}](${href(plan.profileTarget || ROOT_PROFILE)})：各样东西放在哪、每类怎么认的登记表。\n`;
 }
 
 /** 知识库这边不管的位置：没有就不提 */

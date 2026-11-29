@@ -15,7 +15,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
-  readMapping, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
+  readMapping, hasProjectTeam, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 
@@ -327,6 +327,7 @@ export function scan(rootIn) {
   const layout = resolveLayout(root);
   const noRead = layout.noRead || [];
   const dirs = listDirs(root, 3, noRead);
+  const projectTeam = dirs.some(d => d.rel === "助理") && hasProjectTeam(root);
   const exists = (p) => existsSync(join(root, p));
   const kind = mapping.old ? "旧结构" : mapping.profile ? "已有登记" : "自己的结构";
 
@@ -338,6 +339,10 @@ export function scan(rootIn) {
   for (const key of ["关于我", "收件箱", "原件", "报告"]) {
     const cur = mapping.positions[key];
     if (cur.from === "登记") positions.push({ key, path: cur.path, state: exists(cur.path) ? "已登记" : "登记的找不到了" });
+    else if (key === "报告" && projectTeam && !noRead.includes("报告")) {
+      const found = dirs.some(d => d.rel === "报告");
+      positions.push({ key, path: "报告", state: found ? "叫法不一样" : "没有" });
+    }
     else if (exists(cur.path)) positions.push({ key, path: cur.path, state: "对得上" });
     else { const g = findDir(POS_HINT[key]); positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: key === "原件" ? "用到时再建" : "没有" }); }
   }
@@ -360,7 +365,7 @@ export function scan(rootIn) {
     if (cur.from === "登记") positions.push({ key: "助理", path: cur.path, state: exists(cur.path) ? "已登记" : "登记的找不到了" });
     else {
       const own = `${me.path}/助理`;
-      const g = exists(own) ? own : (me.state !== "没有" && findDir(ASSISTANT_HINT, me.path)) || findDir(/^(助理|assistants?)$/i);
+      const g = projectTeam ? "助理" : exists(own) ? own : (me.state !== "没有" && findDir(ASSISTANT_HINT, me.path)) || findDir(/^(助理|assistants?)$/i);
       positions.push(g ? { key: "助理", path: g, state: g === cur.path ? "对得上" : "叫法不一样" } : { key: "助理", path: own, state: "没有" });
     }
   }

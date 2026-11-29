@@ -1419,3 +1419,28 @@ test("约定 11.13：“关于你”那一页（USER.md）助理直接更新—�
   assert.doesNotMatch(agents, /改价格、规则、“关于我”、已确认的内容/, "不再有压过例外的旧说法");
   assert.ok(readMapping(root).classes.every((c) => c.folder !== "01-关于我"), "USER.md 不是对象");
 });
+
+test("项目先有总助再建知识库，同一份花名册和日报由新档案继续登记", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "boss-kb-team-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  write(root, "助理/花名册.md", "# 花名册\n");
+  write(root, "报告/日报/2026-11-29.md", "原有日报\n");
+  const positions = scan(root).positions;
+  assert.equal(positions.find(p => p.key === "报告").path, "报告");
+  assert.equal(positions.find(p => p.key === "助理").path, "助理");
+  runInitNew(root, { how: "梳理" });
+  runInitNew(root, { how: "梳理" });
+  const map = readMapping(root);
+  assert.equal(map.positions.助理.path, "助理");
+  assert.equal(map.positions.报告.path, "报告");
+  assert.equal(map.positions[LOG_KEY].path, "报告/往来记录");
+  assert.equal(existsSync(join(root, "90-日志与报告")), false);
+  assert.equal(readFileSync(join(root, "报告/日报/2026-11-29.md"), "utf8"), "原有日报\n");
+  const profile = join(root, "知识库档案.md");
+  writeFileSync(profile, readFileSync(profile, "utf8").replace("| 报告 | 报告 |", "| 报告 | 店长报告 |"));
+  rmSync(join(root, "报告/README.md"));
+  runInitNew(root, { how: "梳理" });
+  assert.equal(existsSync(join(root, "店长报告/README.md")), true);
+  assert.equal(existsSync(join(root, "报告/README.md")), false);
+
+});

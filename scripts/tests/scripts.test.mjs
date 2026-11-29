@@ -2886,7 +2886,8 @@ test("P3 写到的 references 文件都在：官方说法核对.md 改了名，S
   const missing = [];
   for (const [f, text] of Object.entries(skillTexts())) {
     if (f.startsWith("scripts/tests/")) continue;
-    for (const m of text.matchAll(/references\/([^\s`'"“”‘’（）()、，。；：|*<>[\]]+?\.md)/g)) {
+    const localText = text.replace(/https?:\/\/[^\s)>`]+/g, "");
+    for (const m of localText.matchAll(/references\/([^\s`'"“”‘’（）()、，。；：|*<>[\]]+?\.md)/g)) {
       if (!existsSync(join(SKILL_ROOT, "references", m[1]))) missing.push(`${f} → references/${m[1]}`);
     }
   }

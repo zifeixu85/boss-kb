@@ -2,7 +2,7 @@
 // 各样东西在哪（“位置”表）、每类对象怎么认（“我关注的”表）、每类自己的叫法（“叫法：<类>”小节）。
 // 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
 // 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
-import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, lstatSync, openSync, readSync, closeSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -71,6 +71,17 @@ export const OLD_PROFILE = "01-AI协作/建库档案.md";
 
 /** “位置”表左列的七个名字（约定 9.2，一字不改）和新结构的默认位置 */
 export const LOG_KEY = "往来记录（写不进原文件时放这）";
+/** 老板在项目里先建了助理，后来才来建知识库。只认同根实际存在的花名册。 */
+export function hasProjectTeam(root) {
+  if (!root) return false;
+  const dir = join(root, "助理");
+  try {
+    return lstatSync(dir).isDirectory() && lstatSync(join(dir, "花名册.md")).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export const POSITION_KEYS = ["关于我", "你是谁这一页", "助理", "报告", "原件", "收件箱", LOG_KEY];
 export const DEFAULT_POSITIONS = {
   关于我: "01-关于我", 你是谁这一页: "01-关于我/USER.md", 助理: "01-关于我/助理", 报告: "90-日志与报告",

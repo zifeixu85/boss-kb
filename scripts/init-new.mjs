@@ -6,7 +6,7 @@
 // 助理不在这里建。只补缺的，不覆盖已有文件。
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
-import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
+import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
 import { profileSections, agentsBlock, emptyReadme } from "./upgrade.mjs";
 import { today, realInside, KB_MARK } from "./access-lib.mjs";
 import { cloudStatus, CLOUD_KEEP_NOTE } from "./lib.mjs";
@@ -71,23 +71,29 @@ export function parseFocus(raw) {
 
 const classLayer = (c) => ({ id: c.folder, what: `${c.type}，一个一份文件（东西多的用一个文件夹）`, when: `看、跟进${c.type}时` });
 /** 这次要建的几层：固定的几层，客户（管客户才建），再加多出来的几类（11- 起） */
-function layersOf(classes) {
+function layersOf(classes, reportDir = "90-日志与报告") {
   const extra = classes.filter((c) => /^1\d-[^/]+$/.test(c.folder) && c.folder !== "10-客户").map(classLayer);
   const out = [...FIXED_LAYERS];
   if (classes.some((c) => c.folder === "10-客户")) out.splice(out.findIndex((l) => l.id === "90-日志与报告"), 0, NEW_LAYERS.find((l) => l.id === "10-客户"));
   out.splice(out.findIndex((l) => l.id === "90-日志与报告"), 0, ...extra);
-  return out;
+  return out.map(layer => layer.id === "90-日志与报告" ? { ...layer, id: reportDir } : layer);
 }
 const defaultClasses = () => NEW_CLASSES.map(([type, folder]) => ({ type, folder, statusMap: {} }));
 
 /** 新骨架的登记：给 profileSections / agentsBlock 用的一份“已经都对得上”的草案 */
 export function newPlan(root = "", chosen = defaultClasses()) {
+  // 先在项目里建了总助的老板，继续用同一套花名册和报告。
+  const projectTeam = hasProjectTeam(root);
+  const registered = root && isNewSkeleton(root) ? readMapping(root).positions : {};
+  const reportDir = registered.报告?.from === "登记" ? registered.报告.path : projectTeam ? "报告" : "90-日志与报告";
+  const assistantDir = registered.助理?.from === "登记" ? registered.助理.path : projectTeam ? "助理" : "";
+  const logDir = registered[LOG_KEY]?.from === "登记" ? registered[LOG_KEY].path : reportDir + "/往来记录";
   const position = (key, path, state = "对得上") => ({ key, path, state });
   return {
     root, kind: "已有登记", ours: true, profile: ROOT_PROFILE, profileTarget: ROOT_PROFILE,
     positions: [
-      position("关于我", "01-关于我"), position("你是谁这一页", "01-关于我/USER.md", "没有"), position("助理", "01-关于我/助理", "没有"),
-      position("报告", "90-日志与报告"), position("原件", "99-原始材料"), position("收件箱", "00-收件箱"), position(LOG_KEY, "90-日志与报告/往来记录"),
+      position("关于我", "01-关于我"), position("你是谁这一页", "01-关于我/USER.md", "没有"), position("助理", assistantDir || "01-关于我/助理", assistantDir ? "对得上" : "没有"),
+      position("报告", reportDir), position("原件", "99-原始材料"), position("收件箱", "00-收件箱"), position(LOG_KEY, logDir),
     ],
     classes: chosen.map(({ type, folder, statusMap }) => ({ type, folder, confirm: "已确认", state: "对得上", count: 1, patterns: [], nameFrom: "", statusField: "状态", statusMap: { ...statusMap }, customType: isCustomType(type), names: { sections: {}, fields: {}, stripDate: false, writable: false } })),
   };
@@ -96,7 +102,7 @@ export function newPlan(root = "", chosen = defaultClasses()) {
 const labels = (type) => PHASES.map((p) => { const own = Object.entries(TYPE_LIBRARY[type] || {}).filter(([, v]) => v === p).map(([k]) => k); return own.length ? `${own.join("、")}（${p}）` : null; }).filter(Boolean).join("，");
 
 const NEXT = {
-  梳理: { missing: "资料还没梳理完：先问资料都在哪，每个地方读一份核对，再出一屏“我看到的你”", next: "接着梳理资料（说“继续建库”）；梳理完只补问资料里没有的" },
+  梳理: { missing: "资料还没梳理完：本轮先选一个资料最多的来源，读一份熟悉的正文核对，再出一屏“我看到的你”", next: "接着梳理资料（说“继续建库”）；梳理完只补问资料里没有的" },
   采访: { missing: "快慢选择和本轮要问的主题还没记录", next: "从第 0 题开始（先问哪些东西不放进来；继续时说“继续建库”）" },
   空: { missing: "还没放任何资料", next: "想把生意、客户讲给 AI 听，说“继续建库”：先问资料都在哪，读过再整理" },
 };
@@ -105,8 +111,8 @@ function statusHint(classes) {
   return parts.length ? `默认叫法——${parts.join("；")}。` : "";
 }
 
-function profileText({ date, name, shop, how, classes }) {
-  const secs = profileSections(newPlan("", classes));
+function profileText({ date, name, shop, how, classes, plan }) {
+  const secs = profileSections(plan);
   return `---
 类型: 知识库档案
 格式: ${NEW_FORMAT}
@@ -172,8 +178,8 @@ ${NEXT[how].next}
 `;
 }
 
-function agentsText({ name, shop, classes }) {
-  const rows = layersOf(classes).map((l) => `| ${l.id} | ${l.what} | ${l.when} |`).join("\n");
+function agentsText({ name, shop, classes, plan, layers }) {
+  const rows = layers.map((l) => `| ${l.id} | ${l.what} | ${l.when} |`).join("\n");
   return `# ${name || "<称呼>"}的知识库：地图和规矩
 
 ## 我和我的生意
@@ -209,7 +215,7 @@ ${rows}
 ## 跟我说话
 <第 10 题后填：先结论还是先过程、长短、称呼>
 
-${agentsBlock(newPlan("", classes))}
+${agentsBlock(plan)}
 
 ## 我加的规矩
 （我自己的补充写在这里）
@@ -218,7 +224,7 @@ ${agentsBlock(newPlan("", classes))}
 
 /** 约定 11.2：新建的空文件夹各放一份三行以内的说明：放什么、谁往里放、对应工作台哪一页 */
 const LAYER_README = {
-  "00-收件箱": "收件箱", "01-关于我": "关于我", "02-项目": "项目", "10-客户": "客户", "90-日志与报告": "报告", "99-原始材料": "原件",
+  "00-收件箱": "收件箱", "01-关于我": "关于我", "02-项目": "项目", "10-客户": "客户", "90-日志与报告": "报告", "报告": "报告", "99-原始材料": "原件",
 };
 const readmeText = (layer, classes = []) => {
   const c = classes.find((x) => x.folder === layer.id && !DEFAULT_FOLDER[x.type]);
@@ -226,11 +232,11 @@ const readmeText = (layer, classes = []) => {
   return emptyReadme(LAYER_README[layer.id]) || `# ${layer.id}\n${layer.what}。\n${layer.when}读；工作台不出单独的页面。\n`;
 };
 
-const indexText = ({ name, classes }) => `# 总目录
+const indexText = ({ name, classes, layers }) => `# 总目录
 
 ${name || "<称呼>"}的知识库。每层一句话；每个对象一行，建一个加一行。
 
-${layersOf(classes).map((l) => `- [[${l.id}/README]]：${l.what}`).join("\n")}
+${layers.map((l) => `- [[${l.id}/README]]：${l.what}`).join("\n")}
 
 ${classes.map((c) => `## ${c.type}\n`).join("\n")}`;
 
@@ -283,8 +289,9 @@ export function planInitNew(rootArg, opts = {}) {
   const how = opts.how || "梳理";
   if (!HOWS[how]) throw new Error(`--how 只能写 ${Object.keys(HOWS).join("、")}（现在是 ${how}）`);
   const classes = parseFocus(opts.focus) || defaultClasses();
-  const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes };
-  const layers = layersOf(classes);
+  const plan = newPlan(root, classes);
+  const layers = layersOf(classes, plan.positions.find(p => p.key === "报告").path);
+  const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes, plan, layers };
   const subDirs = [...(classes.some((c) => c.type === "产品") ? [classes.find((c) => c.type === "产品").folder] : []), ...(how === "采访" ? ["99-原始材料/采访记录"] : [])];
   const actions = [];
   const notes = [];

@@ -576,7 +576,8 @@ test("升级检查：做完给老板一段话拿去搭工作台，写明知识�
   const root = copy("自定义");
   const r = cli(root, "--write");
   assert.match(r.stdout, /^结论：登记好了/, "先说结论");
-  assert.match(r.stdout, /下一步：\n- 还没让别的项目找得到这个知识库的：在这个知识库项目里新开对话，把《我的知识库》那段提示词贴进来[\s\S]*- 要搭工作台的话，把下面这段话发给 AI/);
+  assert.match(r.stdout, /下一步：\n- 要搭工作台的话，把下面这段话发给 AI/);
+  assert.doesNotMatch(r.stdout, /我的知识库-提示词版|让别的项目|my-kb|全局规则/);
   assert.ok(r.stdout.indexOf("下一步：") < r.stdout.indexOf("下面是明细"), "下一步在明细前面");
   const words = nextWords(plan(root));
   assert.ok(words.includes(root) && words.includes("知识库档案.md") && words.includes("项目（在 30-项目实验室，4 个）") && words.includes("客户（在 20-商业资产库/7-商机与项目推进库，3 个）"));

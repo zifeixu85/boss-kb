@@ -193,7 +193,7 @@ test("安装：两边都装好整个 boss-kb，原规则不动、先备份；再
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /做了这些事/);
   assert.match(r.out, /回读检查通过/);
-  assert.match(r.out, /新建一个空文件夹“客户方案”/);
+  assert.match(r.out, /验证：在别的项目新开对话/);
   assert.doesNotMatch(r.out, /boss-kb-access|知识库读写/);
   const refs = readdirSync(join(pack, "references")).filter((n) => n.endsWith(".md"));
   assert.ok(refs.length > 0);
@@ -235,7 +235,7 @@ test("只给 Claude Code 装：自检指向 Claude 那份，下一步不提 Code
   assert.equal(r.code, 0, r.out);
   assert.ok(!existsSync(join(s.home, ".agents")));
   assert.match(r.out, /怎么找到的：Claude Code 全局规则/);
-  assert.doesNotMatch(r.out.split("下一步")[1], /Codex/);
+  assert.doesNotMatch(r.out.split("验证：")[1], /Codex/);
   const f = JSON.parse(run("find_kb.mjs", ["--json", "--cwd", s.home], s, { dir: join(claudeSkill(s), "scripts") }).out);
   assert.equal(f.from, "Claude Code 全局规则");
   s.cleanup();
@@ -976,7 +976,7 @@ test("装好以后的试法是一句大白话，不用教老板输入 $ 再选",
   s.cleanup();
 });
 
-test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，不生成“我的知识库”、不碰全局规则；建完库再跑 --kb 才记下", () => {
+test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，不生成“我的知识库”、不碰全局规则；老板开口并确认后才生成跨项目入口", () => {
   const s = sandbox();
   try {
     const pre = run("install.mjs", ["--skill-only", "--dry-run"], s);
@@ -990,7 +990,7 @@ test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，
     assert.match(r.out, /说“帮我建知识库”/);
     assert.doesNotMatch(r.out, /新建一个空文件夹/);
     assert.match(run("install.mjs", ["--skill-only", "--kb", s.kb], s).out, /不和 --kb/);
-    // 建完库，用装好的那份跑 --kb：这时才生成我的知识库、写规则
+    // 模拟老板主动开启且确认后，用装好的那份生成入口
     const after = run("install.mjs", ["--with-mine", "--kb", s.kb], s, { dir: join(codexSkill(s), "scripts") });
     assert.equal(after.code, 0, after.out);
     assert.ok(existsSync(join(s.home, ".agents", "skills", "my-kb", "SKILL.md")));
@@ -1008,15 +1008,14 @@ test("防走样：安装与全局规则.md 里贴的“那一段的原文”和 
   assert.ok(isStd(before));
 });
 
-test("约定 11.16：install.mjs --kb 默认不生成“我的知识库”、不写全局规则，提示用户贴提示词；--with-mine 才做；已经有的重装不删", () => {
+test("默认安装不生成跨项目入口、不催；--with-mine 才做；已经有的重装不删", () => {
   const s = sandbox();
   try {
     const r = run("install.mjs", ["--kb", s.kb], s);
     assert.equal(r.code, 0, r.out);
     assert.ok(existsSync(join(codexSkill(s), "SKILL.md")));
     assert.ok(!existsSync(join(s.home, ".agents", "skills", "my-kb")) && !existsSync(join(s.home, ".codex", "AGENTS.md")), "默认不做这一步");
-    assert.match(r.out, /《我的知识库》那段提示词/);
-    assert.match(r.out, /不要替他做，也不要用 --with-mine/);
+    assert.doesNotMatch(r.out, /我的知识库|提示词|with-mine|让别的项目|全局规则/);
     assert.match(run("install.mjs", ["--skill-only", "--with-mine"], s).out, /不和 --kb、--force、--uninstall 一起用/);
     assert.equal(run("install.mjs", ["--with-mine", "--kb", s.kb], s).code, 0);
     const mine = read(join(s.home, ".agents", "skills", "my-kb", "SKILL.md"));
@@ -1025,11 +1024,11 @@ test("约定 11.16：install.mjs --kb 默认不生成“我的知识库”、不
     assert.equal(again.code, 0, again.out);
     assert.equal(read(join(s.home, ".agents", "skills", "my-kb", "SKILL.md")), mine, "重装不删、不改已有的我的知识库");
     assert.equal(read(join(s.home, ".codex", "AGENTS.md")), rules);
-    assert.match(again.out, /已经有“我的知识库”或全局规则那一段：这次不动它们/);
+    assert.doesNotMatch(again.out, /我的知识库|提示词|with-mine|让别的项目|全局规则/);
   } finally { s.cleanup(); }
 });
 
-test("约定 11.16：提示词是教学版——先讲为什么，两样一起给看、确认一次再写，做完教怎么验；规矩和标记不变", () => {
+test("装不了技能的工具：提示词版——先讲为什么，两样一起给看、确认一次再写，做完教怎么验；规矩和标记不变", () => {
   const p = buildPrompt();
   assert.ok(p.includes("先说为什么：我在知识库项目里说话，你读得到里面的地图和规矩；换一个项目，你就不知道我的知识库在哪了。这一步就是给你留一张条子"));
   assert.ok(p.includes("**第二步：告诉我你准备写哪两样，给我看一眼。**") && p.includes("我说“确认”一次，你再把两样都写进去"));

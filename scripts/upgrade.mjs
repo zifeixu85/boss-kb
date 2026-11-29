@@ -15,7 +15,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
-  readMapping, hasProjectTeam, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, OLD_PROFILE, OLD_CLASS,
+  readMapping, hasProjectTeam, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, readObjectStatus, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 
@@ -66,6 +66,18 @@ export const EMPTY_README = {
   产品: ["产品", "卖的东西，一样一份文件，价格写在里面。", "对应工作台“我关注的”里的产品。"],
 };
 export const emptyReadme = (key) => { const r = EMPTY_README[key]; return r ? `# ${r[0]}\n${r[1]}\n${r[2]}\n` : null; };
+
+/** 根目录给人看的导航。规矩和登记仍在原处，这里只带路。 */
+export function rootReadme(plan) {
+  const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p.path]));
+  const link = (label, path) => `- [[${path.replace(/\.md$|\/$/g, "")}|${label}]]`;
+  const focus = plan.classes.filter((c) => c.state !== "没有" || c.count).flatMap((c) => c.folder === "."
+    ? [...new Set(c.patterns.map((p) => p.split("/")[0]))].map((f) => link(`${c.type}：${f}`, `${f}/`))
+    : [link(c.type === "项目" ? "在办的事" : c.type, `${c.folder}/`)]);
+  return `# 我的知识库\n\n这里放着关于我、在办的事和做事用的资料。人可以从这里找，AI 按登记找。\n\n## 从哪开始\n\n第一次来，先看关于我；要推进一件事，就到下面对应的入口。想接着补资料，跟 AI 说“继续建库”。\n\n## 主要入口\n\n${[
+    link("关于我", pos.关于我), ...focus, link("原件", pos.原件), link("报告", pos.报告),
+  ].join("\n")}\n\n## 规矩和登记\n\n- [[AGENTS|AGENTS.md]]：AI 的工作规矩。\n- [[${(plan.profileTarget || ROOT_PROFILE).replace(/\.md$/, "")}|${plan.profileTarget || ROOT_PROFILE}]]：各样东西放在哪、每类怎么认的登记表。\n`;
+}
 
 /** 知识库这边不管的位置：没有就不提 */
 const NOT_OURS = new Set(["助理", "你是谁这一页"]);
@@ -142,7 +154,7 @@ const SECTION_SYNONYM = {
   现在: /^(现在|当前状态|现状|当前进展|当前情况|当前判断与下一步|状态)/,
   下一步: /^(下一步|待办|todo|next)/i,
   往来记录: /^(往来记录|关键进展|过程日志|跟进记录|沟通记录|进展记录|时间线|日志)/,
-  来源: /^(来源|参考|证据)/,
+  来源: /^(来源|参考|证据|资料与成果入口)/,
 };
 const DATED = /^\d{4}[-./年]\d{1,2}/;
 
@@ -229,6 +241,8 @@ function detectNames(root, type, objects, sampleSize = 12) {
   const headingCount = Object.fromEntries(SECTION_KEYS.map((k) => [k, new Map()]));
   let dated = 0;
   let withHead = 0;
+  let bodyStatus = 0;
+  let siblingLog = 0;
   for (const o of sample) {
     const text = readHead(join(root, o.rel));
     const fm = head(text);
@@ -240,6 +254,8 @@ function detectNames(root, type, objects, sampleSize = 12) {
       }
     }
     const titles = sections(text).map((s) => s.title);
+    if (readObjectStatus(text, { type, statusField: "正文/当前情况/状态" }).raw) bodyStatus += 1;
+    if (isFile(join(root, dirname(o.rel), "动态.md"))) siblingLog += 1;
     if (titles.filter((t) => DATED.test(t)).length >= 2) dated += 1;
     for (const key of SECTION_KEYS) {
       const hit = titles.find((t) => SECTION_SYNONYM[key].test(t) && !(key === "现在" && /下一步/.test(t) && titles.some((x) => x !== t && SECTION_SYNONYM.现在.test(x))));
@@ -247,8 +263,8 @@ function detectNames(root, type, objects, sampleSize = 12) {
     }
   }
   const top = (map) => [...map].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
-  const statusField = STATUS_KEYS.find((k) => keyCount.has(k)) || [...keyCount.keys()].find((k) => /status|stage|状态|阶段/i.test(k)) || "";
-  const statusValues = statusField ? [...(values.get(statusField) || [])] : [];
+  const statusField = STATUS_KEYS.find((k) => keyCount.has(k)) || [...keyCount.keys()].find((k) => /status|stage|状态|阶段/i.test(k)) || (bodyStatus ? "正文/当前情况/状态" : "");
+  const statusValues = statusField.startsWith("正文/") ? [...new Set(sample.map((o) => readObjectStatus(readHead(join(root, o.rel)), { type, statusField }).raw).filter(Boolean))] : statusField ? [...(values.get(statusField) || [])] : [];
   const statusMap = {};
   const unmapped = [];
   for (const v of statusValues) {
@@ -259,6 +275,7 @@ function detectNames(root, type, objects, sampleSize = 12) {
   const names = { sections: {}, fields: {}, stripDate: false, writable: false };
   for (const key of SECTION_KEYS) { const h = top(headingCount[key]); if (h) names.sections[key] = h; }
   if (!names.sections.往来记录 && dated && dated >= Math.ceil(sample.length / 2)) names.sections.往来记录 = DATED_HEADINGS;
+  if (!names.sections.往来记录 && siblingLog >= Math.ceil(sample.length / 2) && siblingLog) names.sections.往来记录 = "动态.md";
   for (const key of FIELD_KEYS) {
     const hits = [...keyCount.keys()].filter((k) => FIELD_SYNONYM[key].test(k));
     if (hits.length && !(hits.length === 1 && hits[0] === key)) names.fields[key] = key === "工作文件夹" ? hits : [hits[0]];
@@ -344,7 +361,11 @@ export function scan(rootIn) {
       positions.push({ key, path: "报告", state: found ? "叫法不一样" : "没有" });
     }
     else if (exists(cur.path)) positions.push({ key, path: cur.path, state: "对得上" });
-    else { const g = findDir(POS_HINT[key]); positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: key === "原件" ? "用到时再建" : "没有" }); }
+    else {
+      // 关于我也可能是“全局”下面的一份文件；登记它的父目录，助理才有地方放。
+      const g = findDir(POS_HINT[key]) || (key === "关于我" ? dirs.find((d) => d.level <= 2 && isFile(join(root, d.rel, "关于我.md")))?.rel : null);
+      positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: key === "原件" ? "用到时再建" : "没有" });
+    }
   }
   // 约定 11.1：原件不对应工作台的页面，没有就登记默认位置、用到时再建，不问、不建空文件夹
   const me = pick("关于我");
@@ -428,16 +449,18 @@ function checkDraft(root, plan) {
     if (isCustomType(c.type) && customTypeProblem(c.type)) bad(`的${customTypeProblem(c.type)}`);
     if (seen.has(c.type)) bad(`“${c.type}”写了两次`);
     seen.add(c.type);
-    if (!plain(c.folder) || abs(c.folder) || !cleanPath(c.folder) || !inside(cleanPath(c.folder))) bad(`${c.type}的文件夹要写知识库里面的（现在是 ${c.folder || "空的"}）`);
+    if (!plain(c.folder) || abs(c.folder) || !(c.folder === "." ? rootPatterns(c.patterns || []) : inside(cleanPath(c.folder)))) bad(`${c.type}的文件夹要写知识库里面的；用 . 时必须逐个写明要读的顶层（现在是 ${c.folder || "空的"}）`);
     for (const pat of c.patterns || []) if (!plain(pat) || abs(pat) || /[；;]/.test(pat) || !safeRel(cleanPath(pat).replace(/\*/g, "x"))) bad(`${c.type}的“文件怎么认”写法不对：${pat}`);
     for (const v of [c.nameFrom || "", c.statusField || "", c.confirm || ""]) if (!plain(v)) bad(`${c.type}有一格里带了换行或竖线`);
     if (c.statusField && /[:：\s]/.test(c.statusField)) bad(`${c.type}的状态看哪一行，写的不像一个名字：${c.statusField}`);
+    if (c.statusField?.startsWith("正文/") && !/^正文\/[^/]+\/[^/]+$/.test(c.statusField)) bad(`${c.type}的正文状态要写成“正文/小标题/字段名”`);
     for (const [k, v] of Object.entries(c.statusMap || {})) if (!PHASES.includes(v) && toPhase(c.type, v)) c.statusMap[k] = toPhase(c.type, v); // 以前的登记写的是状态名
     for (const [k, v] of Object.entries(c.statusMap || {})) {
       if (!plain(k) || /[=；;]/.test(k) || !k.trim()) bad(`${c.type}的状态对照里有个值写法不对：${k}`);
       if (!PHASES.includes(v)) bad(`${c.type}的状态对照“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}）`);
     }
     for (const v of [...Object.values(c.names?.sections || {}), ...Object.values(c.names?.fields || {}).flat()]) if (!plain(v) || !v.trim()) bad(`${c.type}的叫法里有一格带了换行或竖线`);
+    for (const v of Object.values(c.names?.sections || {})) if (/\.md$/i.test(v) && (!safeRel(v) || /[\\/]/.test(v))) bad(`${c.type}的外置小节只认同目录的文件名，如 动态.md`);
   }
 }
 
@@ -456,6 +479,8 @@ export function finalize(draft) {
   const items = [];
   for (const p of plan.positions) {
     p.path = cleanPath(p.path);
+    // 改了 path 就按新位置重看，不让草案里的旧 state 逼用户多建一份。
+    if (exists(p.path) && ["没有", "登记的找不到了"].includes(p.state)) p.state = "对得上";
     if (NOT_OURS.has(p.key)) continue;
     if (p.state === "登记的找不到了") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：档案里登记在 ${p.path}，现在找不到了。搬到别处了就告诉我新位置；要重新建，我在原位置建一个空文件夹`, mkdir: p.path });
     else if (p.state === "没有") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：没找到。它是${POS_PAGE[p.key]}。要建的话，我建一个空文件夹 ${p.path}，里面放一份三行的说明`, mkdir: p.path });
@@ -475,9 +500,13 @@ export function finalize(draft) {
     c.examples = objects.slice(0, 3).map((o) => `${o.name}（${o.status}）`);
     c.names_list = objects.slice(0, 12).map((o) => o.name);
     // 汇总类的文件（原话集、价格表……）不算对象：列出来请老板核对
-    c.summaries = matchFiles(root, c.folder, ["*.md", "*/*.md", ...(c.patterns || [])]).filter((r) => isSummaryName(r.split("/").pop()));
+    c.summaries = matchFiles(root, c.folder, c.folder === "." ? c.patterns : ["*.md", "*/*.md", ...(c.patterns || [])]).filter((r) => isSummaryName(r.split("/").pop()));
     const none = classPhases(c) ? objects.filter((o) => o.status === NO_STATUS) : [];
-    if (none.length) {
+    delete c.statusMissing;
+    if (none.length && c.statusField?.startsWith("正文/")) {
+      delete c.fills; delete c.fillable;
+      c.statusMissing = none.map((o) => o.name);
+    } else if (none.length) {
       const known = new Map((c.fills || []).map((f) => [f.rel, f.value || ""]));
       // 状态写在正文里的：先认“状态：暂停”这种，再认口语（“进行中。”“先放着……暂停。”“在合作。”）。每类最多读 30 份全文
       const bodyOf = (rel) => readHead(join(root, rel), 20000);
@@ -507,6 +536,7 @@ export function finalize(draft) {
   plan.hasAgents = isFile(agents);
   plan.hasBlock = plan.hasAgents && MAP_START_RE.test(readFileSync(agents, "utf8"));
   const listed = plan.classes.filter((c) => c.state !== "没有" || exists(c.folder));
+  if (!exists("README.md")) items.push({ id: "补根导航", kind: "缺一块", say: "一页给人看的根目录 README.md（原来的规矩和登记不动）" });
   if (!exists("index.md") && plan.kind === "自己的结构" && listed.some((c) => c.count)) {
     items.push({ id: "补总目录", kind: "缺一块", say: `没有一张总表。要补的话，我在最外层新建一份 index.md，每个${listed.filter((c) => c.count).map((c) => c.type).join("、")}一行（名称、状态、链到原文件），以后查起来不用一个个翻` });
   }
@@ -600,14 +630,15 @@ const NEW_PROFILE = (d) => `# 知识库档案\n\n这份知识库的登记：各�
 
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
-  if (!classPhases(c)) return `状态看开头的“${field}”，照原样显示`;
+  const where = field.startsWith("正文/") ? `正文“${field.split("/")[1]}”里的“${field.split("/")[2]}”` : `开头的“${field}”`;
+  if (!classPhases(c)) return `状态看${where}，照原样显示`;
   // 老板有自己的叫法的，只列他的（默认叫法照样认，不写出来占地方）
   const own = { ...(c.statusMap || {}) };
   for (const f of c.fills || []) if (f.value && !own[f.value]) own[f.value] = toPhase(c.type, f.value) || own[f.value];
   for (const k of Object.keys(own)) if (own[k] === k) delete own[k]; // 叫法本来就是阶段名的（进行中）不用写
   const map = Object.keys(own).length ? own : (TYPE_LIBRARY[c.type] || {});
   const groups = PHASES.map((phase) => [phase, Object.entries(map).filter(([, v]) => v === phase).map(([k]) => k)]).filter(([, from]) => from.length);
-  return `状态看开头的“${field}”：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
+  return `状态看${where}：${groups.map(([phase, from]) => `${from.join("、")}${/[\x00-\x7f]$/.test(from[from.length - 1]) ? " " : ""}算${phase}`).join("；")}`;
 };
 
 /** 这一类的新往来能不能直接记在对象自己的文件里：默认写法的、本 Skill 旧结构建的、老板标了可写的 */
@@ -692,6 +723,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     const line = `${c.type}：在 ${c.folder}，${c.count} 个（${by || "空的"}）；${how}；${statusSay(c)}${called.length ? `；${called.join("，")}` : ""}`;
     if (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c))) same.push(line); else { renamed.push(line); renamedNames.push(c.type); }
     if (c.unmapped?.length) decide.push(`${c.type}的状态里有这几个说法我归不了：${c.unmapped.join("、")}。各算${PHASES.join("、")}里的哪一个？`);
+    if (c.statusMissing?.length) optional.push(`${c.type}的${c.statusMissing.join("、")}在指定小节没找到唯一的状态：先显示“没标”，不猜、不补开头字段`);
     if (c.others?.length) decide.push(`${c.type}还散在别处：${c.others.map((o) => `${o.folder}（${o.count} 份，最近 ${o.latest} 改过）`).join("、")}。一类只能登记一个文件夹：这些是并到 ${c.folder}（要搬文件，我会另列清单、你逐项同意才搬）、另算一类，还是先不管？`);
     const missing = SECTION_KEYS.filter((k) => !s[k]);
     if (c.state !== "已登记" && c.count && missing.length && !isDefaultClass(c)) optional.push(`${c.type}的文件里我没认出这几块：${missing.join("、")}。有的话告诉我小标题叫什么；没有就留空，工作台上这一块不显示`);
@@ -701,7 +733,9 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     }
   }
   for (const x of plan.problems || []) decide.push(x);
-  const lack = plan.items.filter((i) => i.kind === "缺一块" && !i.id.startsWith("补状态-"));
+  const navigation = plan.items.find((i) => i.id === "补根导航");
+  if (navigation) optional.push(`${navigation.say}。想补时选“补根导航”；不补也能照登记读`);
+  const lack = plan.items.filter((i) => i.kind === "缺一块" && !i.id.startsWith("补状态-") && i.id !== "补根导航");
   const none = plan.items.filter((i) => i.kind === "没有");
   const fillItems = plan.items.filter((i) => i.id.startsWith("补状态-"));
 
@@ -780,6 +814,7 @@ export function report(plan, { full = false, accept = new Set() } = {}) {
     out.push(`都按你说的办时，${plan.hasAgents ? "要加进 AGENTS.md 的" : "新建的 AGENTS.md 里"}全文：`, "", agentsBlock(plan, accept), "");
   }
   const ids = plan.items.map((i) => i.id);
+  if (navigation) out.push("（给 AI：根导航是可选项，老板选了才带 --accept 补根导航。）");
   if (ids.length) out.push(`（给 AI：老板同意写登记就带 --write；不同意动 AGENTS.md 加 --no-map；补状态是 --accept ${fillItems.map((i) => i.id).join(",") || "（无）"}；建文件夹和总目录是 --accept ${[...none, ...lack].map((i) => i.id).join(",") || "（无）"}。拿不准的状态，老板说了以后用 --set "名称=他说的" 带上，比如 --set "半亩书店=进行中"。）`);
   return out.join("\n").replace(/\n+$/, "\n");
 }
@@ -856,6 +891,7 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
     }
   }
   if (ok("补总目录") && plan.items.some((i) => i.id === "补总目录")) todo.push({ op: "write", path: "index.md", text: indexText(plan, root, logDir), say: "新建 index.md（总目录）" });
+  if (ok("补根导航") && plan.items.some((i) => i.id === "补根导航") && !existsSync(join(root, "README.md"))) todo.push({ op: "write", path: "README.md", text: rootReadme(plan), say: "新建 README.md（给人看的导航）" });
   if (map) {
     const file = join(root, "AGENTS.md");
     const old = isFile(file) ? strict("AGENTS.md") : "";

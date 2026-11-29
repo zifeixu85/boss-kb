@@ -2,7 +2,7 @@
 // 只查登记本身对不对、对不对得上磁盘；按对照表读进来的原有文件不提示“写法要改”（约定 9.4）。只有用默认写法的那几类才查文件开头。只读。
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readMapping, listObjects, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";
+import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";
 import { walk, hasSecret } from "./check-rules.mjs";
 import { resolveLayout, rel as relOf, read, inFolder, isSensitivePath } from "./lib.mjs";
 
@@ -46,6 +46,13 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
     if (unsorted.length) warnings.push(`${c.type}有 ${objects.filter((o) => o.status === UNSORTED).length} 个的状态对不上（${unsorted.join("、")}），工作台上归在“未归类”：在登记的状态对照里补上它算哪个阶段（未开始、进行中、已结束）`);
     const none = objects.filter((o) => o.status === NO_STATUS).length;
     if (none) warnings.push(`${c.type}有 ${none} 个没写状态，工作台上显示“没标”`);
+    const external = Object.entries(c.names.sections).filter(([, v]) => /\.md$/i.test(v));
+    if (external.length) for (const o of objects) {
+      // 单文件小事没有同目录动态也正常；这个约定用于事项文件夹的 README。
+      if (!/\/README\.md$/i.test(o.rel)) continue;
+      const parts = readObjectSections(root, o.rel, c);
+      for (const [key, name] of external) if (!parts[key].found) warnings.push(`${o.rel} 的${key}登记为同目录 ${name}，现在没有或不能读`);
+    }
     if (c.custom) continue; // 老板自己的写法：不查文件开头
     for (const o of objects) {
       const fm = head(readHead(join(root, o.rel)));

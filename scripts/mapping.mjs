@@ -3,7 +3,7 @@
 // 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
 // 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
 import { existsSync, readFileSync, readdirSync, statSync, lstatSync, openSync, readSync, closeSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 
 /**
  * 类型库：工作台和本 Skill 各带一份同样的；改了要升版本。
@@ -122,6 +122,8 @@ const yes = (s) => /^(是|可写|yes|true|开)$/i.test(String(s || "").trim());
 export const cleanPath = (s) => String(s ?? "").trim().replace(/^`|`$/g, "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+|\/+$/g, "");
 const isAbs = (raw) => /^\s*`?([\\/]|[A-Za-z]:)/.test(String(raw || ""));
 export const safeRel = (s) => Boolean(s) && !s.split("/").includes("..") && !/^[A-Za-z]:/.test(s) && !s.split("/").some((p) => p.startsWith(".") || SKIP.has(p));
+// 同一类散在几个顶层时，可从根目录认；必须逐个写明要读的顶层，不能扫全库。
+export const rootPatterns = (patterns) => patterns.length > 0 && patterns.every((p) => safeRel(p) && p.includes("/") && !p.split("/")[0].includes("*"));
 
 /** 拆一行表格（不处理转义的 |：对照表的格子里不该有） */
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim().replace(/^`|`$/g, ""));
@@ -262,7 +264,7 @@ export function readMapping(root) {
       const customType = isCustomType(type);
       const bad = customType ? customTypeProblem(type) : null;
       if (bad) { problems.push(`“我关注的”里：${bad}`); continue; }
-      if (isAbs(rawFolder) || !safeRel(folder)) { problems.push(`“${type}”的文件夹要写知识库里面的（现在是 ${rawFolder || "空的"}）`); continue; }
+      if (isAbs(rawFolder) || !(folder === "." ? rootPatterns(parsePatterns(match)) : safeRel(folder))) { problems.push(`“${type}”的文件夹要写知识库里面的；用 . 表示根目录时，要在“文件怎么认”逐个写明顶层文件夹（现在是 ${rawFolder || "空的"}）`); continue; }
       if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
       const map = {};
       for (const [k, v] of Object.entries(parseStatusMap(statusMap))) {
@@ -289,9 +291,10 @@ export function readMapping(root) {
   const under = (a, b) => a.toLowerCase() === b.toLowerCase() || a.toLowerCase().startsWith(`${b.toLowerCase()}/`);
   const log = positions[LOG_KEY].path;
   const overlaps = [];
-  for (const c of classes) if (under(log, c.folder) || under(c.folder, log)) overlaps.push(`往来记录的文件夹（${log}）和${c.type}的文件夹（${c.folder}）叠在一起了：往来记录要单独放一个文件夹`);
+  const folders = (c) => c.folder === "." ? c.patterns.map((p) => p.split("/")[0]) : [c.folder];
+  for (const c of classes) if (folders(c).some((f) => under(log, f) || under(f, log))) overlaps.push(`往来记录的文件夹（${log}）和${c.type}的文件夹（${c.folder}）叠在一起了：往来记录要单独放一个文件夹`);
   if (under(log, positions.收件箱.path) || under(positions.收件箱.path, log)) overlaps.push(`往来记录的文件夹（${log}）和收件箱（${positions.收件箱.path}）叠在一起了`);
-  for (const c of classes) if (under(positions.收件箱.path, c.folder) || under(c.folder, positions.收件箱.path)) overlaps.push(`收件箱（${positions.收件箱.path}）和${c.type}的文件夹（${c.folder}）叠在一起了`);
+  for (const c of classes) if (folders(c).some((f) => under(positions.收件箱.path, f) || under(f, positions.收件箱.path))) overlaps.push(`收件箱（${positions.收件箱.path}）和${c.type}的文件夹（${c.folder}）叠在一起了`);
   if (listed) problems.push(...overlaps);
   return { profile, listed, old, layers, positions, classes, problems, overlaps };
 }
@@ -325,11 +328,11 @@ export function matchFiles(root, folder, patterns) {
     const re = toRe(segs[0]);
     for (const e of entries) {
       if (e.name.startsWith(".") || SKIP.has(e.name) || !re.test(e.name)) continue;
-      const rel = `${dirRel}/${e.name}`;
+      const rel = dirRel ? `${dirRel}/${e.name}` : e.name;
       if (segs.length === 1) { if (e.isFile() && /\.md$/i.test(e.name)) found.add(rel); } else if (e.isDirectory()) walk(rel, segs.slice(1));
     }
   };
-  for (const p of pats) walk(folder, p.split("/").filter(Boolean));
+  for (const p of pats) walk(folder === "." ? "" : folder, p.split("/").filter(Boolean));
   return [...found].sort();
 }
 
@@ -362,6 +365,45 @@ export function objectStatus(fm, cls) {
   return { raw, status: phase || UNSORTED };
 }
 
+/** 不改原文件也能认状态：正文/当前情况/状态，只读指定小节里明确写的“状态：值”。不从口语、历史或下一步猜。 */
+export function readObjectStatus(text, cls) {
+  const field = cls.statusField || DEFAULT_STATUS_FIELD;
+  if (!field.startsWith("正文/")) return objectStatus(head(text), cls);
+  const [, title, key, extra] = field.split("/");
+  if (!title || !key || extra !== undefined) return objectStatus(null, cls);
+  const bodies = sections(text).filter((s) => s.title === title);
+  const values = new Set();
+  let fence = false;
+  for (const line of (bodies.length === 1 ? bodies[0].body : "").split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
+    if (fence || /^\s*>/.test(line)) continue;
+    const m = line.replace(/^\s*[-*]\s+/, "").replace(/\*\*/g, "").trim().match(/^([^:：]+)[:：]\s*(\S.*?)\s*$/);
+    if (m && m[1].trim() === key) values.add(m[2]);
+  }
+  return objectStatus(values.size === 1 ? { [field]: [...values][0] } : null, cls);
+}
+
+/** “叫法”既可以是正文小标题，也可以是同目录的一份文件，如 动态.md。外置记录只读，不借它打开写入。 */
+export function readObjectSections(root, rel, cls) {
+  const text = readFileSync(join(root, rel), "utf8");
+  const secs = sections(text);
+  const out = {};
+  for (const key of SECTION_KEYS) {
+    const name = cls.names?.sections?.[key] || key;
+    if (/\.md$/i.test(name)) {
+      const safe = safeRel(name) && !/[\\/]/.test(name);
+      const path = join(dirname(rel), name).replace(/\\/g, "/");
+      const abs = join(root, path);
+      const found = safe && isFile(abs) && !lstatSync(abs).isSymbolicLink();
+      out[key] = { path, found, text: found ? readFileSync(abs, "utf8") : "" };
+    } else {
+      const selected = name === DATED_HEADINGS ? secs.filter((s) => /^\d{4}[-./年]\d{1,2}/.test(s.title)) : secs.filter((s) => s.title === name || name.split(/\s+\/\s+/).includes(s.title));
+      out[key] = { path: rel, found: selected.length > 0, text: selected.map((s) => s.body).join("\n") };
+    }
+  }
+  return out;
+}
+
 /** 只读文件开头那一小块（不通读）：最多 limit 个字节 */
 export function readHead(abs, limit = 16384) {
   let fd;
@@ -387,11 +429,12 @@ export function listObjects(root, cls, { logDir = null } = {}) {
       if (seen.has(rel)) continue;
       if (!literal && (NOT_OBJECT.test(rel.split("/").pop()) || isSummaryName(rel.split("/").pop()))) continue;
       if (logDir && rel.startsWith(`${logDir}/`)) continue;
-      const fm = head(readHead(join(root, rel)));
+      const text = cls.statusField?.startsWith("正文/") ? readFileSync(join(root, rel), "utf8") : readHead(join(root, rel));
+      const fm = head(text);
       const t = fm && typeof fm["类型"] === "string" ? fm["类型"] : "";
       if (t && t !== cls.type && TYPE_ALIAS[t.toLowerCase()] !== cls.type) continue;
       seen.add(rel);
-      out.push({ rel, name: objectName(rel, fm, cls), ...objectStatus(fm, cls) });
+      out.push({ rel, name: objectName(rel, fm, cls), ...readObjectStatus(text, cls) });
     }
   }
   return out.sort((x, y) => x.rel.localeCompare(y.rel));
@@ -403,7 +446,7 @@ const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", pr
 export function classesOf(root, mapping, rel) {
   const r = cleanPath(rel).normalize("NFC");
   const logDir = mapping.positions[LOG_KEY].path;
-  return mapping.classes.filter((cls) => (r.startsWith(`${cls.folder.normalize("NFC")}/`)) && listObjects(root, cls, { logDir }).some((o) => o.rel.normalize("NFC") === r));
+  return mapping.classes.filter((cls) => (cls.folder === "." || r.startsWith(`${cls.folder.normalize("NFC")}/`)) && listObjects(root, cls, { logDir }).some((o) => o.rel.normalize("NFC") === r));
 }
 
 /** 属于哪一类；不属于返回 null。同一份文件被两类认到时取文件夹更深的那一类 */
@@ -413,7 +456,7 @@ export function classOf(root, mapping, rel) {
 
 /** 这一类允许不允许往原文件里写（约定 9.5）：标了“可写”，而且四个小节的叫法都对上了 */
 export function writable(cls) {
-  return Boolean(cls?.names?.writable) && SECTION_KEYS.every((k) => cls.names.sections[k]);
+  return Boolean(cls?.names?.writable) && !cls.statusField?.startsWith("正文/") && SECTION_KEYS.every((k) => cls.names.sections[k] && !/\.md$/i.test(cls.names.sections[k]));
 }
 
 /** 写不进原文件时，往来记到哪份文件（约定 9.5）：<往来记录文件夹>/<类型>-<名称>.md */

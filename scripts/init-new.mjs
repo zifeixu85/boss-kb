@@ -1,13 +1,13 @@
 // 搭老板知识库的新骨架（2026-11-26 起新建的库默认用它）：
 //   00-收件箱、01-关于我、02-项目、03-生意、05-方法与资料、10-客户、90-日志与报告、99-原始材料，
-//   加最外层的 AGENTS.md、CLAUDE.md、index.md、知识库档案.md。
+//   加最外层的 README.md、AGENTS.md、CLAUDE.md、index.md、知识库档案.md。
 // 和旧骨架（init.mjs 的九层）的差别：不带“老板知识库 v2”标记，靠最外层的 知识库档案.md 认；不设 01-AI协作 这一层
 // （建库档案并进 知识库档案.md，协作偏好放 01-关于我）；各样东西在哪、项目和客户怎么认，建库时就登记好（对照表，见 mapping.mjs）；
 // 助理不在这里建。只补缺的，不覆盖已有文件。
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
-import { profileSections, agentsBlock, emptyReadme } from "./upgrade.mjs";
+import { profileSections, agentsBlock, emptyReadme, rootReadme } from "./upgrade.mjs";
 import { today, realInside, KB_MARK } from "./access-lib.mjs";
 import { cloudStatus, CLOUD_KEEP_NOTE } from "./lib.mjs";
 
@@ -305,6 +305,7 @@ export function planInitNew(rootArg, opts = {}) {
   file("AGENTS.md", agentsText(ctx));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));
+  file("README.md", rootReadme(plan));
   file(ROOT_PROFILE, profileText(ctx));
   // 一问一答建库才先放一份空的采访记录；已经有了（以前建过）就不再多建。梳理的记录由 AI 梳理时写进 99-原始材料/梳理记录/
   let interviews = [];
@@ -312,7 +313,7 @@ export function planInitNew(rootArg, opts = {}) {
   if (how === "采访" && !interviews.length) file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
   if (actions.some((a) => a.kind === "skip" && a.path === "AGENTS.md")) notes.push("AGENTS.md 已经有了，没动它：里面还没写各样东西在哪的话，说“检查一下我的知识库”可以在末尾补一段。");
   let others = [];
-  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !layers.some((l) => l.id === n) && !["AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
+  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !layers.some((l) => l.id === n) && !["README.md", "AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
   if (others.length) notes.push(`这个文件夹里原来就有东西（${others.slice(0, 6).join("、")}${others.length > 6 ? " 等" : ""}）：没动它们。它们要是你原有的资料，先说“帮我梳理一下我的资料”或“检查一下我的知识库”，按你的放法登记，不用搬进新文件夹。`);
   // 在云盘同步的位置：提醒一次“保持下载”（和以前的骨架同一套判断）
   const cloud = cloudStatus(root);

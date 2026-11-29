@@ -182,7 +182,7 @@ test("升级检查：旧结构不用问就出对照——位置、项目和客�
   assert.deepEqual(cls(p, "项目").by, { 进行中: 1, 已结束: 2 });
   assert.equal(cls(p, "项目").names.sections.现在, "当前状态");
   assert.deepEqual(c.unmapped, []);
-  assert.deepEqual(p.items, [], "没有要补要建的，不用问");
+  assert.deepEqual(p.items.map((i) => i.id), ["补根导航"], "只有可选的根导航，不影响原结构");
   const text = report(p);
   assert.doesNotMatch(text, /状态里这几个值我对不上/);
 });
@@ -199,7 +199,7 @@ test("升级检查：旧结构里老板自己起的阶段名，常见的提一�
 test("升级检查：新结构本来就对得上，没有要补要建的，只把登记补全", () => {
   const p = plan(FIX("新结构"));
   assert.equal(p.kind, "已有登记");
-  assert.deepEqual(p.items, []);
+  assert.deepEqual(p.items.map((i) => i.id), ["补根导航"]);
   assert.ok(p.positions.every((x) => ["对得上", "用到时再建"].includes(x.state)));
   const secs = profileSections(p);
   assert.match(secs["我关注的"], /\| 项目 \| 02-项目 \| 已确认 \|  \|  \|  \|  \|/);
@@ -241,7 +241,7 @@ test("升级检查：自定义结构——客户是“客户-<名>.md”，状�
   assert.equal(pos(p, "关于我").state, "叫法不一样");
   assert.equal(pos(p, "收件箱").path, "00-临时方案草稿");
   assert.equal(pos(p, "原件").path, "99-附件库");
-  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-报告", "没有"], ["补总目录", "缺一块"]]);
+  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-报告", "没有"], ["补根导航", "缺一块"], ["补总目录", "缺一块"]]);
 });
 
 test("升级检查：清单分三种，每种怎么处理都写明；没有的那几样说清对应工作台哪一页", () => {
@@ -869,7 +869,7 @@ test("新结构：空文件夹默认建新骨架——八层加地图、总目�
   assert.ok(!existsSync(root), "预演什么都不建");
   const r = initCli(root, "--name", "林总", "--shop", "山野茶铺", "--date", "2026-11-26");
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(readdirSync(root).sort(), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料", "AGENTS.md", "CLAUDE.md", "index.md", "知识库档案.md"].sort());
+  assert.deepEqual(readdirSync(root).sort(), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料", "AGENTS.md", "CLAUDE.md", "README.md", "index.md", "知识库档案.md"].sort());
   assert.deepEqual(NEW_LAYERS.map((l) => l.id), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料"]);
   for (const l of NEW_LAYERS) assert.ok(existsSync(join(root, l.id, "README.md")), l.id);
   assert.ok(existsSync(join(root, "03-生意/产品与服务")), "生意这一层不拆，产品留在里面");

@@ -1,4 +1,4 @@
-// 对照表（约定“骨架与对象格式”第 9 节）：老板已有的知识库不搬、不改名、不改字段，档案里登记
+// 对照表（约定“骨架与对象格式”第 9 节）：老板已有的知识库不搬、不改名；升级时确认后补齐开头字段，档案里登记
 // 各样东西在哪（“位置”表）、每类对象怎么认（“我关注的”表）、每类自己的叫法（“叫法：<类>”小节）。
 // 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
 // 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
@@ -272,6 +272,7 @@ export function readMapping(root) {
         if (phase) map[k] = phase; else map[k] = v;
       }
       for (const [k, v] of Object.entries(map)) if (!PHASES.includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}），左边是你自己的叫法`);
+      if (/[\\/]/.test(statusField || "")) problems.push(`“${type}”要升级：请补开头字段；状态字段只认文件开头的属性。对 AI 说“检查一下我的知识库”。`);
       const names = parseNames(text, type);
       classes.push({
         type, folder, confirm: confirm || "待确认", patterns: parsePatterns(match), nameFrom: nameFrom || "", statusField: statusField || DEFAULT_STATUS_FIELD,
@@ -354,7 +355,7 @@ export function objectName(rel, fm, cls) {
 
 /** 状态：用户自己的值按“状态对照”（没写就按默认叫法）归到三个阶段之一；归不了的是“未归类”，没有这个字段的是“没标”。raw 是他自己的叫法，照原样显示 */
 export function objectStatus(fm, cls) {
-  let raw = fm ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
+  let raw = fm && !/[\\/]/.test(cls.statusField || "") ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
   // Obsidian 里属性常被写成列表：只有一个值的照认，几个值的不猜
   if (Array.isArray(raw)) raw = raw.length === 1 && typeof raw[0] === "string" ? raw[0] : undefined;
   if (raw === undefined || raw === "") return { raw: null, status: NO_STATUS };
@@ -365,31 +366,22 @@ export function objectStatus(fm, cls) {
   return { raw, status: phase || UNSORTED };
 }
 
-/** 不改原文件也能认状态：正文/当前情况/状态，只读指定小节里明确写的“状态：值”。不从口语、历史或下一步猜。 */
+/** 日常只认文件开头。正文里的状态只供升级检查预填，不是登记字段。 */
 export function readObjectStatus(text, cls) {
-  const field = cls.statusField || DEFAULT_STATUS_FIELD;
-  if (!field.startsWith("正文/")) return objectStatus(head(text), cls);
-  const [, title, key, extra] = field.split("/");
-  if (!title || !key || extra !== undefined) return objectStatus(null, cls);
-  const bodies = sections(text).filter((s) => s.title === title);
-  const values = new Set();
-  let fence = false;
-  for (const line of (bodies.length === 1 ? bodies[0].body : "").split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
-    if (fence || /^\s*>/.test(line)) continue;
-    const m = line.replace(/^\s*[-*]\s+/, "").replace(/\*\*/g, "").trim().match(/^([^:：]+)[:：]\s*(\S.*?)\s*$/);
-    if (m && m[1].trim() === key) values.add(m[2]);
-  }
-  return objectStatus(values.size === 1 ? { [field]: [...values][0] } : null, cls);
+  return objectStatus(head(text), cls);
 }
 
-/** “叫法”既可以是正文小标题，也可以是同目录的一份文件，如 动态.md。外置记录只读，不借它打开写入。 */
+/** “叫法”既可以是正文小标题，也可以是同目录的一份文件，如 动态.md。外置往来按同一套可写规矩处理，读取本身不改文件。 */
 export function readObjectSections(root, rel, cls) {
   const text = readFileSync(join(root, rel), "utf8");
   const secs = sections(text);
   const out = {};
   for (const key of SECTION_KEYS) {
-    const name = cls.names?.sections?.[key] || key;
+    const folderObject = /\/README\.md$/i.test(rel);
+    const registered = cls.names?.sections?.[key];
+    const sibling = key === '往来记录' && folderObject && isFile(join(root, dirname(rel), '往来记录.md'));
+    const name = sibling && (!registered || registered === key) ? '往来记录.md'
+      : registered && (!/\.md$/i.test(registered) || folderObject) ? registered : key;
     if (/\.md$/i.test(name)) {
       const safe = safeRel(name) && !/[\\/]/.test(name);
       const path = join(dirname(rel), name).replace(/\\/g, "/");
@@ -429,7 +421,7 @@ export function listObjects(root, cls, { logDir = null } = {}) {
       if (seen.has(rel)) continue;
       if (!literal && (NOT_OBJECT.test(rel.split("/").pop()) || isSummaryName(rel.split("/").pop()))) continue;
       if (logDir && rel.startsWith(`${logDir}/`)) continue;
-      const text = cls.statusField?.startsWith("正文/") ? readFileSync(join(root, rel), "utf8") : readHead(join(root, rel));
+      const text = readHead(join(root, rel));
       const fm = head(text);
       const t = fm && typeof fm["类型"] === "string" ? fm["类型"] : "";
       if (t && t !== cls.type && TYPE_ALIAS[t.toLowerCase()] !== cls.type) continue;
@@ -456,7 +448,10 @@ export function classOf(root, mapping, rel) {
 
 /** 这一类允许不允许往原文件里写（约定 9.5）：标了“可写”，而且四个小节的叫法都对上了 */
 export function writable(cls) {
-  return Boolean(cls?.names?.writable) && !cls.statusField?.startsWith("正文/") && SECTION_KEYS.every((k) => cls.names.sections[k] && !/\.md$/i.test(cls.names.sections[k]));
+  return Boolean(cls?.names?.writable) && !/[\\/]/.test(cls.statusField || "") && SECTION_KEYS.every((k) => {
+    const v = cls.names.sections[k];
+    return v && (!/\.md$/i.test(v) || (k === "往来记录" && safeRel(v) && !/[\\/]/.test(v)));
+  });
 }
 
 /** 写不进原文件时，往来记到哪份文件（约定 9.5）：<往来记录文件夹>/<类型>-<名称>.md */

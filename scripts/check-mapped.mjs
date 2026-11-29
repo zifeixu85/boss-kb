@@ -1,5 +1,5 @@
 // 体检：按登记读的知识库（老板自己的结构，或约定的新结构；根目录有登记过的 知识库档案.md，AGENTS.md 没有“老板知识库 v2”标记）。
-// 只查登记本身对不对、对不对得上磁盘；按对照表读进来的原有文件不提示“写法要改”（约定 9.4）。只有用默认写法的那几类才查文件开头。只读。
+// 查登记本身和磁盘是否对得上；正文状态旧登记提示升级补开头字段。只有用默认写法的那几类才查文件开头。只读。
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";

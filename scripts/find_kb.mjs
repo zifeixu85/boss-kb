@@ -15,6 +15,7 @@ import {
   ENV_VAR, FIXED_LAYERS, SKIP_DIRS, PROFILE_PATH, locations, normalizeInputPath, detectKb, findKbUp, pathFromRules,
   cloudHints, resolveLayout, isDir, isFile, readText, readRuleText, realish, realInside, isMainModule,
 } from "./access-lib.mjs";
+import { logOrder } from "./object-log.mjs";
 import { readMapping, listObjects, classesOf, writable, isNewSkeleton, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
 
 const FORMAT_NAME = { unmapped: "已经记下位置，还没有地图（待升级检查）", mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 知识库档案.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
@@ -292,6 +293,20 @@ function checkWriteMapped(r, raw) {
   const exists = isFile(abs);
   const copies = conflictCopies(abs).map((n) => `旁边有“${n}”，可能是云盘的冲突副本：告诉老板，不自己合并。`);
   const pos = r.mapping.positions;
+  // 标准文件夹的 往来记录.md 和登记的 动态.md 用同一条规则。
+  const externalOwners = m.classes.flatMap((c) => listObjects(r.root, c).filter((o) => /\/README\.md$/i.test(o.rel)).flatMap((o) => {
+    const registered = c.names.sections.往来记录;
+    const file = !registered || registered === "往来记录" ? "往来记录.md" : registered;
+    return /\.md$/i.test(file) && !/[\\/]/.test(file) && norm(join(dirname(o.rel), file)) === norm(rel) ? [{ c, o }] : [];
+  }));
+  if (externalOwners.length) {
+    if (!externalOwners.every(({ c }) => writable(c) || (isNewSkeleton(r.root) && !c.custom))) return no("这类还没登记可写；确认后才能往独立记录文件里追加。");
+    if (!exists) return no("同目录的往来记录文件现在没有，先回知识库确认要建的文件。");
+    try {
+      const { prepend } = logOrder(readText(abs));
+      return yes(`可以追加：老板确认后，在同目录 ${name} 的${prepend ? "第一条记录前面" : "最后一条记录后面"}加新记录，照原有日期排法；写前备份，原有文字一字不动。`, copies);
+    } catch (e) { return no(e.message); }
+  }
   {
     const logDir0 = pos[LOG_KEY].path;
     const md = memoryOrDraft({
@@ -309,13 +324,16 @@ function checkWriteMapped(r, raw) {
     const cls = owners.sort((x, y) => y.folder.length - x.folder.length)[0];
     const fm = head(readHead(abs));
     const objName = objectName(norm(rel), fm, cls);
+    const external = cls.names.sections.往来记录;
+    const sibling = /\/README\.md$/i.test(rel) && (external && /\.md$/i.test(external) ? external : isFile(join(dirname(abs), "往来记录.md")) ? "往来记录.md" : null);
+    if (sibling) return no(`往来记录写在同目录 ${sibling}，请检查那份文件的写入位置；不往 README 里另加一节。`);
     // 默认写法的那几类里，开头写着这一类“类型”的文件是照本 Skill 的格式建的：往来直接记在它的“往来记录”末尾
     if (isNewSkeleton(r.root) && owners.every((c) => !c.custom) && fm?.["类型"] === cls.type) return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
     if (!owners.every((c) => writable(c))) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, objName)}”。`);
     const where = cls.names.sections["往来记录"];
     return yes(where === DATED_HEADINGS
       ? "可以追加：老板登记了这一类可写。在最后一个带日期的小标题那一段后面，加一个带今天日期的小标题，下面写这次的往来；不改别的。"
-      : `可以追加：老板登记了这一类可写。只在“${where}”这一节最后一行后面加一行；写之前重读一遍，不改别的行，不整份重写。`, copies);
+      : `可以追加：老板登记了这一类可写。只在“${/\.md$/i.test(where) ? "往来记录" : where}”这一节最后一行后面加一行；写之前重读一遍，不改别的行，不整份重写。`, copies);
   }
   if (inDir(rel, inboxDir)) {
     if (!r.inbox) return no("登记的收件箱文件夹现在没有：先问老板。");

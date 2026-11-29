@@ -12,6 +12,7 @@ import {
   readMapping, listObjects, matchFiles, objectName, objectStatus, parseStatusMap, parsePatterns, sectionTable, classOf, classesOf, writable, logFileFor,
   POSITION_KEYS, DEFAULT_POSITIONS, LOG_KEY, FOCUS_HEAD, TYPE_LIBRARY, PHASES, hasPhases, DATED_HEADINGS, NO_STATUS, UNSORTED,
 } from "../mapping.mjs";
+import { bodyOf } from "../upgrade-fields.mjs";
 import { scan, finalize, report, apply, profileSections, upsertAgents, upsertSections, insertStatus, nextWords, MAP_START, MAP_END, TRIGGER } from "../upgrade.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -241,12 +242,12 @@ test("升级检查：自定义结构——客户是“客户-<名>.md”，状�
   assert.equal(pos(p, "关于我").state, "叫法不一样");
   assert.equal(pos(p, "收件箱").path, "00-临时方案草稿");
   assert.equal(pos(p, "原件").path, "99-附件库");
-  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-报告", "没有"], ["补根导航", "缺一块"], ["补总目录", "缺一块"]]);
+  assert.deepEqual(p.items.map((i) => [i.id, i.kind]), [["建-报告", "没有"], ["补状态-项目", "缺一块"], ["补状态-客户", "缺一块"], ["补根导航", "缺一块"], ["补总目录", "缺一块"]]);
 });
 
 test("升级检查：清单分三种，每种怎么处理都写明；没有的那几样说清对应工作台哪一页", () => {
   const text = report(plan(FIX("自定义")), { full: true });
-  for (const h of ["有，叫法不一样（只登记，不改你的文件）", "我收到你的回答才动手"]) assert.ok(text.includes(h), h);
+  for (const h of ["有，叫法不一样（原地登记，确认后补开头字段）", "我收到你的回答才动手"]) assert.ok(text.includes(h), h);
   assert.match(text, /还用不了：报告页（要先有放报告的文件夹）/, "没有的那样说清对应工作台哪一页");
   assert.match(text, /报告现在没有，要不要各建一个空文件夹/);
   assert.match(text, /在你的 AGENTS\.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）/);
@@ -255,7 +256,7 @@ test("升级检查：清单分三种，每种怎么处理都写明；没有的�
   assert.ok(text.includes("要加进 AGENTS.md 的全文：") && text.includes(MAP_START) && text.includes(MAP_END), "改之前给全文看");
 });
 
-test("升级检查：有文件但没写状态——提议补，逐份列出来；老板给了值的才加一行，别的一个字不动", () => {
+test("升级检查：有文件但没写状态——提议补，逐份列出来；老板给了值的才补标准字段，正文一个字不动", () => {
   const root = copy("自定义");
   const rel = "30-项目实验室/课程项目/2026-10-08-线下大课/项目总览.md";
   write(root, rel, read(root, rel).replace("status: on_ice\n", ""));
@@ -263,14 +264,16 @@ test("升级检查：有文件但没写状态——提议补，逐份列出来�
   const draft = scan(root);
   let p = finalize(draft);
   const item = p.items.find((i) => i.id === "补状态-项目");
-  assert.match(item.say, /开头各加一小段写上“status: …”（2 份）/);
-  assert.deepEqual(cls(p, "项目").fills.map((f) => f.value), ["", ""]);
+  assert.match(item.say, /开头补齐标准字段（5 份/);
+  assert.equal(cls(p, "项目").fills.filter((f) => !f.value).length, 2);
   // 老板只说了其中一份
   cls(draft, "项目").fills = [{ rel, value: "waiting" }];
   p = finalize(draft);
   const before = read(root, rel);
   apply(p, { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() });
-  assert.equal(read(root, rel), before.replace("last_reviewed", "last_reviewed").replace("\n---\n\n# ", "\nstatus: waiting\n---\n\n# "));
+  assert.equal(bodyOf(read(root, rel)), bodyOf(before));
+  assert.match(read(root, rel), /\nstatus: waiting\n/);
+  for (const key of ["类型", "名称", "确认", "sensitivity", "来源"]) assert.ok(read(root, rel).includes(`${key}:`), key);
   assert.equal(read(root, "30-项目实验室/课程项目/2026-11-01-没有开头/项目总览.md"), "# 没有开头\n\n正文。\n", "没给值的不动");
   cls(draft, "项目").fills = [{ rel: "30-项目实验室/课程项目/2026-11-01-没有开头/项目总览.md", value: "乱写" }];
   assert.throws(() => apply(finalize(draft), { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() }), /不认识/);
@@ -360,8 +363,8 @@ test("升级检查：助理和“你是谁这一页”不归知识库管——�
 test("升级检查：给老板看的清单先说结论，再列要他定的事，明细放最后", () => {
   const text = report(plan(FIX("自定义")), { full: true });
   const at = (x) => { const i = text.indexOf(x); assert.ok(i >= 0, x); return i; };
-  assert.ok(text.startsWith("结论：不用搬、不用改名，把各样东西在哪登记一下就能接工作台。项目 4 件、客户 3 家我都认出来了"));
-  const order = [at("结论："), at("要你定的："), at("1. 项目的状态里有这几个说法我归不了：on_ice"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（只登记，不改你的文件）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
+  assert.ok(text.startsWith("结论：不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。项目 4 件、客户 3 家我都认出来了"));
+  const order = [at("结论："), at("要你定的："), at("项目的状态里有这几个说法我归不了：on_ice"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
   assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有。/, "结论里点名，不说“6 样”“1 样”");
@@ -559,7 +562,7 @@ test("升级检查：改之前先把原文件全备份好；--json 的草案里�
   const root = copy("自定义");
   for (let i = 0; i < 10; i += 1) write(root, `30-项目实验室/杂项/2026-11-0${i}-没标${i}/项目总览.md`, "# 没标\n");
   const draft = JSON.parse(cli(root, "--json").stdout);
-  assert.equal(draft.classes.find((c) => c.type === "项目").fills.length, 10);
+  assert.equal(draft.classes.find((c) => c.type === "项目").fills.length, 14);
   const bak = backupRoot();
   const agents = read(root, "AGENTS.md");
   const r = apply(plan(root), { backupRoot: bak });
@@ -1106,7 +1109,7 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   const fills = Object.fromEntries(cls(p, "项目").fills.map((f) => [f.rel.split("/").pop(), f.value]));
   assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
   assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);
-  assert.match(text, /拿不准算哪个阶段：云杉物流（原文“有点悬”）；松果设计（原文“去年合作过今年没续”）/);
+  assert.match(text, /拿不准算哪个阶段：[\s\S]*云杉物流（原文“有点悬”）；松果设计（原文“去年合作过今年没续”）/);
   assert.match(text, /可以直接回一句：“都按你说的办，云杉物流算进行中，松果设计算已结束。”（云杉物流还没说结束，松果设计原文说已经没续了；照你的实际情况改。）/, "拿不准的按原文各给一个倾向，说明依据");
   assert.equal(cls(p, "客户").fills.find((f) => f.rel.endsWith("云杉物流.md")).value, "", "一句话的判断不替老板填");
   assert.doesNotMatch(text, /相对日期|负责人|期限/);
@@ -1155,9 +1158,9 @@ test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总
   const text = report(p, { full: true });
   const first = text.slice(0, text.indexOf("—— 下面是明细"));
   assert.match(first, /这几份我当成资料，没算成一个个对象：客户原话集、成交反馈、未成交记录、评论区痛点、价格表/);
-  assert.match(first, /体验课交给小禾—进行中（原文“进行中”）；双周款要不要出—已结束（原文“暂停”）/);
-  assert.match(first, /工作室续租—已结束（原文“已经弄完了”）/);
-  assert.match(first, /云栖联合办公—未开始（原文“报了价没回”）/);
+  assert.match(first, /体验课交给小禾：“进行中” → 进行中[\s\S]*双周款要不要出：“暂停” → 已结束/);
+  assert.match(first, /工作室续租：“弄完了” → 已结束/);
+  assert.match(first, /云栖联合办公：“报了价没回” → 未开始/);
   assert.match(first, /没写，先按“在卖”/, "产品没写的默认在卖，不逐个问");
   const qs = first.slice(first.indexOf("要你定的：")).split("\n").filter((l) => /^\d+\. /.test(l));
   assert.equal(qs.length, 3, qs.join("\n"));
@@ -1166,7 +1169,7 @@ test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总
   assert.doesNotMatch(first, /\[|草案|脚本|相对日期|负责人/);
 });
 
-test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算进行中”——--set 带进去，只写对象文件开头一行；汇总资料和草案里过期的 fills 都不碰", () => {
+test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算进行中”——--set 带进去，只补对象文件开头标准字段；汇总资料和草案里过期的 fills 都不碰", () => {
   const root = kb(MUJIN);
   rmSync(join(root, "AGENTS.md"));
   const before = Object.fromEntries(["3-客户需求库/未成交记录.md", "3-客户需求库/评论区痛点.md", "2-产品库/价格表.md"].map((f) => [f, read(root, f)]));
@@ -1178,13 +1181,13 @@ test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算�
   const r = cli(root, "--plan", file, "--write", "--accept", "all", "--set", "半亩书店=进行中,栖木咖啡=进行中");
   assert.equal(r.status, 0, r.stdout);
   for (const [f, t] of Object.entries(before)) assert.equal(read(root, f), t, f);
-  assert.match(read(root, "3-客户需求库/企业客户/半亩书店.md"), /^---\n状态: 进行中\n---\n/);
-  assert.match(read(root, "7-正在做的事/双周款要不要出.md"), /^---\n状态: 暂停\n---\n/);
-  assert.match(read(root, "2-产品库/引流产品-花艺体验课.md"), /^---\n状态: 在卖\n---\n/);
+  assert.match(read(root, "3-客户需求库/企业客户/半亩书店.md"), /^---\n[\s\S]*?\n状态: 进行中\n[\s\S]*?\n---\n/);
+  assert.match(read(root, "7-正在做的事/双周款要不要出.md"), /^---\n[\s\S]*?\n状态: 暂停\n[\s\S]*?\n---\n/);
+  assert.match(read(root, "2-产品库/引流产品-花艺体验课.md"), /^---\n[\s\S]*?\n状态: 在卖\n[\s\S]*?\n---\n/);
   const m = readMapping(root);
   assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "客户")).map((o) => `${o.name}:${o.status}`).sort(), ["云栖联合办公:未开始", "半亩书店:进行中", "栖木咖啡:进行中", "澄心牙科:进行中", "青岚设计:进行中"]);
   const agents = read(root, "AGENTS.md");
-  assert.match(agents, /除了升级检查时我同意在开头补的状态，AI 只读不改/);
+  assert.match(agents, /除了升级检查时我同意补的开头字段，AI 只读不改/);
   assert.match(agents, /你替我做的方案、报价、稿子，存进那个客户或项目旁边/, "约定 11.3、11.4");
   assert.match(agents, /确认后记进“关于我”里的协作偏好，不放收件箱/, "没有助理的，偏好记进协作偏好");
   assert.doesNotMatch(agents, /原件/, "原件用到时再建，那段里不提（约定 11.1）");
@@ -1246,7 +1249,7 @@ test("预览就是都同意时要写下的全文；补进去的叫法写进状�
   assert.equal(r.status, 0, r.stdout);
   assert.equal(read(root, "AGENTS.md").trim(), block.trim(), "写进去的和预览一字不差");
   assert.match(read(root, "知识库档案.md"), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
-  assert.match(r.stdout.split("\n")[1], /^改之前的原文件都备份了，在：.+（在你的用户文件夹里，不在知识库里/, "第二行就说备份在哪");
+  assert.match(r.stdout.split("\n")[1], /^改之前的原文件都备份了，在：.+（要恢复哪份/, "第二行就说备份在哪");
 });
 
 // ---------- 约定 11.4 ----------

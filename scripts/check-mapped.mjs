@@ -58,7 +58,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
       const fm = head(readHead(join(root, o.rel)));
       // 开头没写“类型”的，是老板原有的文件（只是刚好放在默认位置）：不提示写法要改
       if (!fm || fm["类型"] === undefined) continue;
-      const missing = REQUIRED.filter((k) => fm[k] === undefined || fm[k] === "");
+      const missing = REQUIRED.filter((k) => !(k === "来源" && m.upgradedOriginals.includes(o.rel)) && (fm[k] === undefined || fm[k] === ""));
       if (missing.length) warnings.push(`开头缺 ${missing.join("、")}：${o.rel}`);
       if (typeof fm["状态"] === "string" && fm["状态"] && o.status === UNSORTED) warnings.push(`状态“${fm["状态"]}”还不知道算哪个阶段（${c.customType ? "这是你自己登记的一类，没有默认叫法" : `默认叫法：${Object.keys(TYPE_LIBRARY[c.type] || {}).join("、")}`}；自己的叫法在登记的状态对照里写“${fm["状态"]}=未开始 / 进行中 / 已结束”）：${o.rel}`);
       if (fm["确认"] && !CONFIRM.includes(fm["确认"])) warnings.push(`确认只能是 ${CONFIRM.join("、")}：${o.rel}`);

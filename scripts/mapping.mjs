@@ -68,6 +68,8 @@ export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
 /** 档案按顺序找（约定 9.1）：根目录那份优先 */
 export const ROOT_PROFILE = "知识库档案.md";
 export const OLD_PROFILE = "01-AI协作/建库档案.md";
+export const UPGRADED_SECTION = "升级补字段的原有文件";
+export const UPGRADED_HEAD = ["文件"];
 
 /** “位置”表左列的七个名字（约定 9.2，一字不改）和新结构的默认位置 */
 export const LOG_KEY = "往来记录（写不进原文件时放这）";
@@ -297,7 +299,10 @@ export function readMapping(root) {
   if (under(log, positions.收件箱.path) || under(positions.收件箱.path, log)) overlaps.push(`往来记录的文件夹（${log}）和收件箱（${positions.收件箱.path}）叠在一起了`);
   for (const c of classes) if (folders(c).some((f) => under(positions.收件箱.path, f) || under(f, positions.收件箱.path))) overlaps.push(`收件箱（${positions.收件箱.path}）和${c.type}的文件夹（${c.folder}）叠在一起了`);
   if (listed) problems.push(...overlaps);
-  return { profile, listed, old, layers, positions, classes, problems, overlaps };
+  const upgraded = sectionTable(text, UPGRADED_SECTION);
+  const upgradedOriginals = upgraded?.head[0] === UPGRADED_HEAD[0]
+    ? upgraded.rows.map(([p]) => cleanPath(p)).filter((p) => !p.startsWith('/') && safeRel(p)) : [];
+  return { profile, listed, old, layers, positions, classes, problems, overlaps, upgradedOriginals };
 }
 
 /** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */

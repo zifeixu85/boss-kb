@@ -8,6 +8,7 @@ import { CONFIRM, PRIVACY, PROJECT_STATUS, REQUIRED, TYPE_FIELDS, TYPE_NAMES, MA
 } from "./lib.mjs";
 import { DATE, UNKNOWN, DATE_TAIL, CONTENT_PORTRAIT, CONTENT_MODULE, PROFILE_PLACEHOLDER, SENSITIVE_ORIGINAL, BINARY_EXT,
   hasSecret, PHONE, ID_CARD, hasContent, typeWarning, checkTodos, checkDates, stageWarning, stageAliases, badStage, tableWithHeader, lineAt } from "./check-rules.mjs";
+import { readMapping } from "./mapping.mjs";
 
 /** 链接是否指向真实文件。Codex 写本地链接常带行号（/绝对路径/文件.md:60）：真有带冒号的文件名先认它，否则去掉行号再找 */
 function linkExists(fromFile, href) {
@@ -277,6 +278,7 @@ export function scanFiles(ctx, errors, warnings) {
   const aliases = stageAliases(root);
   const machineTable = machineTables(root, layout);
   const tableOpts = { obsidian };
+  const upgradedOriginals = new Set(readMapping(root).upgradedOriginals);
   for (const f of tree.files) {
     const r = rel(root, f);
     const raw = rawRoots.some((x) => inFolder(r, x));
@@ -343,7 +345,7 @@ export function scanFiles(ctx, errors, warnings) {
     out.notes += 1;
     errors.push(...format70.errors);
     warnings.push(...format70.warnings);
-    if (!format70.colon) for (const k of REQUIRED) if (fm[k] === undefined || (Array.isArray(fm[k]) && !fm[k].length)) errors.push(`缺少字段 ${k}：${r}`);
+    if (!format70.colon) for (const k of REQUIRED) if (!(k === "来源" && upgradedOriginals.has(r)) && (fm[k] === undefined || (Array.isArray(fm[k]) && !fm[k].length))) errors.push(`缺少字段 ${k}：${r}`);
     if (fm["确认"] && !CONFIRM.includes(fm["确认"])) errors.push(`“确认”只能是 ${CONFIRM.join(" / ")}：${r}（现在是 ${fm["确认"]}）`);
     if (fm["隐私"] && !PRIVACY.includes(fm["隐私"])) errors.push(`“隐私”只能是 ${PRIVACY.join(" / ")}：${r}（现在是 ${fm["隐私"]}）`);
     checkDates(fm, r, errors);

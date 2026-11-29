@@ -2,6 +2,7 @@
 import { readFileSync, statSync, lstatSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { head, sections, safeRel } from './mapping.mjs';
+import { originalSources } from './upgrade-sources.mjs';
 
 export const STATUS_KEYS = ['状态', 'status', '阶段', 'opportunity_stage', 'stage'];
 export const FIELD_SYNONYM = {
@@ -46,7 +47,7 @@ export function fieldKey(fm, cls, key) {
 }
 export const missingFields = (text, cls) => {
   const fm = head(text) || {};
-  return ['类型', '名称', '状态', '更新', '确认', '隐私', '来源'].filter((key) => {
+  return ['类型', '名称', '状态', '更新', '确认', '隐私'].filter((key) => {
     const v = fm[fieldKey(fm, cls, key)];
     return v === undefined || v === '' || (Array.isArray(v) && !v.length);
   });
@@ -78,14 +79,19 @@ export function updateClue(root, rel, text, cls) {
   return dates.sort((a, b) => b.value.localeCompare(a.value))[0] || { value: statSync(join(root, rel)).mtime.toISOString().slice(0, 10), from: '文件修改日期（没有明确的业务日期）' };
 }
 
-export function objectFieldPlan(root, obj, cls, text, value) {
+export function objectFieldPlan(root, obj, cls, text, value, sourceOptions) {
   const fm = head(text) || {};
   const date = updateClue(root, obj.rel, text, cls);
   const privacy = /个人|家庭|健康|边界|收入|证件|银行卡/.test(obj.rel + bodyOf(text)) ? '私密' : '内部';
-  const defaults = { 类型: cls.type, 名称: obj.name, 状态: value, 更新: date.value, 确认: '待确认', 隐私: privacy, 来源: [`老板原文：${obj.rel}`] };
+  const defaults = { 类型: cls.type, 名称: obj.name, 状态: value, 更新: date.value, 确认: '待确认', 隐私: privacy };
   const fields = {};
   for (const key of missingFields(text, cls)) fields[fieldKey(fm, cls, key)] = defaults[key];
+  const sourceKey = fieldKey(fm, cls, '来源');
+  const hasSource = Object.hasOwn(fm, sourceKey);
+  const sources = hasSource ? [] : originalSources(root, obj.rel, bodyOf(text), cls, sourceOptions);
+  if (sources.length) fields[sourceKey] = sources;
   return { fields, updated: scalar(fm[fieldKey(fm, cls, '更新')]) || date.value, dateFrom: fm[fieldKey(fm, cls, '更新')] ? '原有开头字段' : date.from,
+    source: hasSource ? `沿用原有${sourceKey}，不动` : sources.length ? `补 ${sources.join('、')}` : '没有原件，不补',
     confirm: scalar(fm[fieldKey(fm, cls, '确认')]) || '待确认', privacy: scalar(fm[fieldKey(fm, cls, '隐私')]) || privacy };
 }
 

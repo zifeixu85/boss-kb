@@ -273,7 +273,8 @@ test("升级检查：有文件但没写状态——提议补，逐份列出来�
   apply(p, { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() });
   assert.equal(bodyOf(read(root, rel)), bodyOf(before));
   assert.match(read(root, rel), /\nstatus: waiting\n/);
-  for (const key of ["类型", "名称", "确认", "sensitivity", "来源"]) assert.ok(read(root, rel).includes(`${key}:`), key);
+  for (const key of ["类型", "名称", "确认", "sensitivity"]) assert.ok(read(root, rel).includes(`${key}:`), key);
+  assert.doesNotMatch(read(root, rel), /^来源:/m, '没有原件，不补来源');
   assert.equal(read(root, "30-项目实验室/课程项目/2026-11-01-没有开头/项目总览.md"), "# 没有开头\n\n正文。\n", "没给值的不动");
   cls(draft, "项目").fills = [{ rel: "30-项目实验室/课程项目/2026-11-01-没有开头/项目总览.md", value: "乱写" }];
   assert.throws(() => apply(finalize(draft), { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() }), /不认识/);
@@ -1202,7 +1203,9 @@ test("约定 11.1：升级检查不问、不建原件文件夹；登记默认位
   const p = plan(root);
   assert.equal(pos(p, "原件").state, "用到时再建");
   assert.ok(!p.items.some((i) => i.id === "建-原件"));
-  assert.doesNotMatch(report(p).slice(0, report(p).indexOf("—— 下面是明细")), /原件|原始材料/);
+  const first = report(p).slice(0, report(p).indexOf("—— 下面是明细"));
+  assert.match(first, /来源：没有原件，不补/);
+  assert.doesNotMatch(first, /建原件|建.*99-原始材料|原件现在没有/);
   apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
   assert.ok(!existsSync(join(root, "99-原始材料")));
   assert.equal(readMapping(root).positions.原件.path, "99-原始材料", "位置表里登记默认位置");
@@ -1446,4 +1449,49 @@ test("项目先有总助再建知识库，同一份花名册和日报由新档�
   assert.equal(existsSync(join(root, "店长报告/README.md")), true);
   assert.equal(existsSync(join(root, "报告/README.md")), false);
 
+});
+
+test("升级后无原件的老板原文件不报缺来源，AI 整理稿仍按原要求检查（默认写法和旧九层）", () => {
+  for (const old of [false, true]) {
+    const root = mkdtempSync(join(tmpdir(), "boss-kb-no-source-"));
+    if (old) runInit(root, { date: "2026-11-26" });
+    else runInitNew(root, { date: "2026-11-26" });
+    apply(plan(root), { backupRoot: backupRoot() });
+    const folder = old ? "06-项目" : "02-项目";
+    const rel = `${folder}/老板原文件.md`;
+    const before = "# 老板原文件\n\n## 现在\n状态：进行中\n正在核对材料。\n\n## 下一步\n- [ ] 我 2026-12-10 核对材料。\n\n## 往来记录\n- 2026-11-26｜面谈｜核对材料；答应：无；来源：本人\n";
+    const original = old ? before.replace("## 现在", "## 当前状态") : before;
+    write(root, rel, original);
+    const preview = plan(root);
+    assert.match(report(preview), /老板原文件[^\n]*来源：没有原件，不补/);
+    apply(preview, { accept: new Set(['补状态-项目']), backupRoot: backupRoot() });
+    assert.equal(bodyOf(read(root, rel)), original);
+    for (const key of ["类型", "名称", "状态", "更新", "确认", "隐私"]) assert.match(read(root, rel), new RegExp(`^${key}:`, "m"));
+    assert.doesNotMatch(read(root, rel), /^来源:/m);
+    assert.ok(readMapping(root).upgradedOriginals.includes(rel));
+    const checked = checkKnowledgeBase(root);
+    assert.ok(![...checked.errors, ...checked.warnings].some((s) => s.includes(rel) && /缺.*来源/.test(s)), JSON.stringify(checked));
+    if (!old) { assert.deepEqual(checked.errors, []); assert.deepEqual(checked.warnings, []); }
+    const again = plan(root);
+    assert.ok(!again.items.some((i) => i.id === '补状态-项目'));
+    apply(again, { backupRoot: backupRoot() });
+    assert.ok(readMapping(root).upgradedOriginals.includes(rel), '重复升级保留逐文件记录');
+    const ai = `${folder}/AI整理稿.md`;
+    write(root, ai, read(root, rel).replace('名称: 老板原文件', '名称: AI整理稿'));
+    // 模拟 AI 新建文件少写来源，再跑升级也不能把它登记成老板原文件。
+    apply(plan(root), { backupRoot: backupRoot() });
+    assert.ok(!readMapping(root).upgradedOriginals.includes(ai));
+    const result = checkKnowledgeBase(root);
+    assert.ok([...result.errors, ...result.warnings].some((s) => s.includes(ai) && /缺.*来源/.test(s)), JSON.stringify(result));
+  }
+});
+
+test("只预览、未接受补字段和状态拿不准的文件，不登记成升级过的原文件", () => {
+  const root = kb({ '项目/未定.md': '# 未定\n## 现在\n还没商量。\n', '项目/确定.md': '# 确定\n## 现在\n状态：进行中\n' });
+  const p = plan(root);
+  assert.deepEqual(readMapping(root).upgradedOriginals, []);
+  apply(p, { backupRoot: backupRoot() });
+  assert.deepEqual(readMapping(root).upgradedOriginals, []);
+  apply(plan(root), { accept: new Set(['补状态-项目']), backupRoot: backupRoot() });
+  assert.deepEqual(readMapping(root).upgradedOriginals, ['项目/确定.md']);
 });

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { scan, finalize, apply, report } from '../upgrade.mjs';
-import { readMapping, listObjects, readObjectSections, readObjectStatus, writable, classesOf, LOG_KEY } from '../mapping.mjs';
+import { readMapping, listObjects, readObjectSections, readObjectStatus, writable, classesOf, LOG_KEY, head } from '../mapping.mjs';
 import { bodyStatusClue, bodyOf } from '../upgrade-fields.mjs';
 import { appendLogText } from '../object-log.mjs';
 import { findKb, checkWrite } from '../find_kb.mjs';
@@ -95,11 +95,81 @@ test('确认后补齐四个项目开头，名称与阶段对上，25 份原文�
     预约家电检修: '未开始', 年末培训复盘文章: '未开始', 云汀商贸新人培训: '进行中', 栖禾制造主管训练: '进行中',
   });
   assert.equal(objects.find((o) => o.name === '云汀商贸新人培训').raw, '等反馈');
+  for (const o of objects) {
+    const fm = head(read(root, o.rel));
+    for (const key of ['类型', '名称', '状态', '更新', '确认', '隐私']) assert.ok(fm[key], `${o.name}：${key}`);
+    if (o.name === '预约家电检修') assert.equal(Object.hasOwn(fm, '来源'), false);
+    else assert.deepEqual(fm.来源, [`${dirname(o.rel)}/资料/需求摘记.md`]);
+  }
   assert.equal(classesOf(root, m, objects[0].rel).length, 1);
   const r = checkKnowledgeBase(root);
   assert.deepEqual(r.errors, []); assert.deepEqual(r.stats.types, { 项目: 4 });
   assert.equal(r.warnings.length, 1); assert.match(r.warnings[0], /AGENTS.md/);
   assert.equal(m.positions.助理.from, '默认', '首助理两行留给 boss-team');
+});
+
+test('升级来源：资料目录和来源小节只收现存原件，去重后按路径排序，最多五份', () => {
+  const root = copy(); const rel = '工作/客户与项目/栖禾制造主管训练/README.md';
+  const dir = dirname(rel);
+  for (const name of ['6', '3', '1', '5', '2', '4']) write(root, `${dir}/资料/${name}.txt`, '原件。');
+  write(root, `${dir}/资料/草稿/不算.txt`, '草稿。');
+  write(root, `${dir}/资料/成稿.md`, '产出。');
+  write(root, rel, read(root, rel) + '\n- [再链一次](资料/1.txt)\n- [不存在](资料/没有.md)\n');
+  const before = read(root, rel);
+  const p = finalize(draft(root));
+  const expected = ['1', '2', '3', '4', '5'].map((n) => `${dir}/资料/${n}.txt`);
+  assert.deepEqual(p.classes[0].fills.find((f) => f.rel === rel).fields.来源, expected);
+  assert.ok(report(p).includes(`来源：补 ${expected.join('、')}`));
+  register(root);
+  assert.deepEqual(head(read(root, rel)).来源, expected);
+  assert.equal(bodyOf(read(root, rel)), before);
+  assert.ok(!finalize(scan(root)).items.some((i) => i.id === '补状态-项目'));
+});
+
+test('升级来源：来源小节的普通链接、双链和正文中指向登记原件位置的链接都能补', () => {
+  for (const rawRoot of ['data/原始资料', '99-原始材料']) {
+    const root = copy(); const rel = '个人与家庭/预约家电检修.md';
+    write(root, '凭据/检修来信.txt', '原件。');
+    write(root, `${rawRoot}/电话记录.md`, '原件。');
+    write(root, `${rawRoot}/未关联.md`, '没有关联，不收。');
+    const before = read(root, rel) + `\n## 资料与成果入口\n- [来信](../凭据/检修来信.txt)\n- [[凭据/检修来信.txt|同一份]]\n- [失效](../凭据/没有.txt)\n\n## 备注\n- [[${rawRoot}/电话记录#记录]]\n`;
+    write(root, rel, before);
+    const d = draft(root); d.positions.find((p) => p.key === '原件').path = rawRoot;
+    apply(finalize(d), { map: false, accept: new Set(['补状态-项目']), backupRoot: temp() });
+    assert.deepEqual(head(read(root, rel)).来源, [`${rawRoot}/电话记录.md`, '凭据/检修来信.txt'].sort());
+    assert.equal(bodyOf(read(root, rel)), before);
+  }
+});
+
+test('升级来源：断链、目录、自身、草稿产出、动态和库外软链接都不算原件', () => {
+  const root = copy(); const rel = '个人与家庭/预约家电检修.md';
+  const outside = temp(); write(outside, '外面.txt', '不读。');
+  symlinkSync(outside, join(root, '外部'));
+  write(root, rel, read(root, rel) + '\n## 资料与成果入口\n- [没有](没有.txt)\n- [目录](../data/原始资料)\n- [自己](预约家电检修.md)\n- [外部](../外部/外面.txt)\n- [初稿](../工作/客户与项目/栖禾制造主管训练/产出/初稿.md)\n- [动态](../工作/客户与项目/栖禾制造主管训练/动态.md)\n');
+  const before = read(root, rel); const p = finalize(draft(root));
+  assert.equal(p.classes[0].fills.find((f) => f.rel === rel).source, '没有原件，不补');
+  register(root);
+  assert.equal(Object.hasOwn(head(read(root, rel)), '来源'), false);
+  assert.equal(bodyOf(read(root, rel)), before);
+  const checked = checkKnowledgeBase(root);
+  assert.deepEqual(checked.errors, []);
+  assert.deepEqual(checked.warnings, ['AGENTS.md 里还没有“我的资料在哪”那一段：说“检查一下我的知识库”可以补上']);
+});
+
+test('升级来源：已有来源或同义属性连空值也原样保留，有原件也不覆盖', () => {
+  for (const opening of ['来源: 原先写的出处\n', 'source:\n  - 老板笔记\n', 'sources:\n', '出处: 留着\n']) {
+    const root = copy(); const rel = '工作/客户与项目/栖禾制造主管训练/README.md';
+    const before = `---\n${opening}---\n${read(root, rel)}`;
+    write(root, rel, before);
+    const d = draft(root); d.classes[0].names.fields.来源 = ['出处'];
+    const p = finalize(d);
+    assert.match(p.classes[0].fills.find((f) => f.rel === rel).source, /沿用原有/);
+    apply(p, { map: false, accept: new Set(['补状态-项目']), backupRoot: temp() });
+    const after = read(root, rel);
+    assert.ok(after.includes(opening));
+    assert.equal(bodyOf(after), bodyOf(before));
+    assert.equal(Object.keys(head(after)).filter((k) => /^(来源|source|sources|出处)$/.test(k)).length, 1);
+  }
 });
 
 test('现在、下一步、来源按标题读，往来读动态原文，不把材料和草稿算对象', () => {
@@ -268,4 +338,21 @@ test('反复检查不重新从正文读状态，空开头和正文横线也逐�
   assert.ok(!p.items.some((i) => i.id === '补状态-项目'));
   apply(p, { map: false, backupRoot: temp() });
   assert.equal(read(root, rel), after);
+});
+
+test('升级来源：只有来源待补也能预览；普通链接按所在文件找，不读排除目录', () => {
+  const root = copy(); const rel = '个人与家庭/预约家电检修.md';
+  write(root, '资料/来信.txt', '同名，别选这份。');
+  write(root, '个人与家庭/资料/来信.txt', '这份才是。');
+  write(root, '个人与家庭/不读/原件.txt', '不收。');
+  write(root, '个人与家庭/隐私/原件.txt', '不收。');
+  write(root, '01-AI协作/建库档案.md', '## 目录对应\n| 层 | 实际位置 | 说明 |\n|---|---|---|\n| 原有·不读 | 个人与家庭/不读 | 不读 |\n| 原有·只读 | 个人与家庭/隐私 | 不读 |\n');
+  const before = '---\n类型: 项目\n名称: 预约家电检修\n状态: 还没开始\n更新: 2026-12-09\n确认: 待确认\n隐私: 私密\n---\n# 小事\n## 资料与成果入口\n- [来信](资料/来信.txt)\n- [不读](不读/原件.txt)\n- [隐私](隐私/原件.txt)\n';
+  write(root, rel, before);
+  const p = finalize(draft(root));
+  const f = p.classes[0].fills.find((f) => f.rel === rel);
+  assert.deepEqual(f.fields, { 来源: ['个人与家庭/资料/来信.txt'] });
+  apply(p, { map: false, accept: new Set(['补状态-项目']), backupRoot: temp() });
+  assert.deepEqual(head(read(root, rel)).来源, ['个人与家庭/资料/来信.txt']);
+  assert.equal(bodyOf(read(root, rel)), bodyOf(before));
 });

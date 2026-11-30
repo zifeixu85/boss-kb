@@ -164,3 +164,22 @@ test("关闭参数不和安装、卸载或指定单边混用", (t) => {
   }
   assert.equal(existsSync(s.mine), false);
 });
+
+test("无关项目叫内容助理：登记入口找到原花名册，生成规则包含配工具与内容工作台路由", (t) => {
+  const s = setup(t);
+  const roster = join(s.kb, "01-关于我/助理/花名册.md");
+  mkdirSync(dirname(roster), { recursive: true });
+  writeFileSync(roster, "| 名字 | 职责 |\n|---|---|\n| [[01-关于我/助理/内容助理-橙子/IDENTITY\\|橙子]] | 内容助理 |\n");
+  const identity = join(dirname(roster), "内容助理-橙子/IDENTITY.md");
+  mkdirSync(dirname(identity), { recursive: true });
+  writeFileSync(identity, "---\n名字: 橙子\n---\n## 我是谁\n然姐的内容助理。\n");
+  assert.equal(s.run("install.mjs", ["--kb", s.kb, "--with-mine", "--dry-run"]).code, 0);
+  assert.equal(s.run("install.mjs", ["--kb", s.kb, "--with-mine"]).code, 0);
+  const found = JSON.parse(s.run("find_kb.mjs", ["--cwd", s.project, "--json"]).out);
+  assert.equal(found.root, s.kb);
+  assert.match(read(join(found.root, "01-关于我/助理/花名册.md")), /橙子/);
+  const skill = read(join(s.mine, "SKILL.md"));
+  for (const phrase of ["叫<助理名字>", "花名册", "会用的家伙", "workbench_capabilities", "不重复落稿", "WORKBENCH_DB"]) assert.ok(skill.includes(phrase), phrase);
+  assert.match(read(s.rule), /给助理配工具/);
+  assert.equal(existsSync(join(s.project, "助理")), false, "不会在无关项目再建助理");
+});

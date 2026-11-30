@@ -92,3 +92,5 @@ git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb
 [Apache License 2.0](LICENSE)。转发、修改或二次分发时请保留 [NOTICE.md](NOTICE.md)，注明出处：A梦 · <https://ameng.blog>。
 
 已有的库也可以原地用。文件夹不带编号、一件事一个文件夹、没有开头字段，都不用为了接入搬家。做法和登记示例见 [事项文件夹写法](references/梳理范例.md#五事项文件夹写法走-a)。新建库会带根目录 README，已有的保留；旧库缺这一页，升级检查只提议补。
+
+跨项目入口也识别叫已有助理、内容续稿和配工具：先按登记找花名册，再交 boss-team；已配内容工作台的稿子由模块保存，不重复落稿。已有用户更新入口仍须按原流程预览、确认，不自动改全局规则。

@@ -22,6 +22,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
   const errors = [];
   const warnings = [];
   const m = readMapping(root);
+  warnings.push(...m.warnings);
   errors.push(...m.problems.map((p) => `登记有问题：${p}`));
   for (const key of POSITION_KEYS) {
     const p = m.positions[key];

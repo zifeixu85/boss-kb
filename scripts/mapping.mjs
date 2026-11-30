@@ -5,35 +5,9 @@
 import { existsSync, readFileSync, readdirSync, statSync, lstatSync, openSync, readSync, closeSync } from "node:fs";
 import { join, dirname } from "node:path";
 
-/**
- * 类型库：工作台和本 Skill 各带一份同样的；改了要升版本。
- * 本体层只定三个大阶段（2026-11-26 A梦 定）：未开始、进行中、已结束。状态叫什么按用户自己的来，每个状态归到一个阶段，
- * 想加状态就加（在“状态对照”里写“我的叫法=阶段”）。下面每类列的是默认叫法和它归哪个阶段，用户没写对照时按这个认。
- * “搁着、暂停”归已结束，以后可以从已结束恢复成进行中；客户“沉默”归进行中（只是很久没跟进，老板还想跟），
- * 只有老板自己说结束才算已结束，工具不因为很久没动就自动改（都是 2026-11-26 A梦 定，约定 10.2）。案例没有生命周期（可对外、仅内部说的是能不能公开），不套阶段。
- */
-export const TYPE_LIBRARY_VERSION = "2026-11-26";
-export const PHASES = ["未开始", "进行中", "已结束"];
-export const TYPE_LIBRARY = {
-  项目: { 还没开始: "未开始", 进行中: "进行中", 搁着: "已结束", 已结束: "已结束" },
-  客户: { 在谈: "未开始", 合作中: "进行中", 沉默: "进行中" },
-  产品: { 筹备: "未开始", 在卖: "进行中", 下架: "已结束" },
-  案例: {},
-  作品: { 草稿: "未开始", 已发: "已结束", 下线: "已结束" },
-  渠道: { 观察: "未开始", 在做: "进行中", 停了: "已结束" },
-  门店: { 筹备: "未开始", 营业: "进行中", 关停: "已结束" },
-  伙伴: { 在合作: "进行中", 暂停: "已结束", 不再合作: "已结束" },
-  主题: { 想学: "未开始", 在学: "进行中", 放着: "已结束" },
-};
-/**
- * 状态对照右边的值换成阶段：本来就是阶段的照用；是这一类的默认叫法（以前的登记右边写的是“在谈”“搁着”“合作中”这些）的，
- * 换成它归的那个阶段；都不是返回 null。
- */
-export function toPhase(type, value) {
-  if (PHASES.includes(value)) return value;
-  const lib = TYPE_LIBRARY[type] || {};
-  return Object.hasOwn(lib, value) ? lib[value] : null;
-}
+// 纯状态规则单独同步给工作台核心和个人助理模块，公开导出保持兼容。
+import { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation } from "./status-rules.mjs";
+export { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation };
 
 /** 新骨架（init-new.mjs）建的库：最外层 知识库档案.md 开头写着“格式: 老板知识库/3”。只有这种库，AI 才往老板的对象文件里直接记往来 */
 export const NEW_FORMAT_MARK = "老板知识库/3";
@@ -176,17 +150,6 @@ export function findProfile(root) {
   return null;
 }
 
-/** “状态对照”格子：active=进行中；waiting=搁着 → { active: "进行中", … }（分号中英文都认） */
-export function parseStatusMap(cell) {
-  const out = {};
-  for (const part of String(cell || "").split(/[；;]/)) {
-    const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() && part.slice(i + 1).trim()) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
-  }
-  return out;
-}
-export const formatStatusMap = (map) => Object.entries(map || {}).map(([k, v]) => `${k}=${v}`).join("；");
-
 /** “文件怎么认”格子：可以写几个，用分号隔开（旧结构的客户有的直接放、有的放在分组里） */
 export const parsePatterns = (cell) => String(cell || "").split(/[；;]/).map((p) => cleanPath(p)).filter(Boolean);
 
@@ -235,6 +198,7 @@ function dirMap(text) {
 export function readMapping(root) {
   const profile = findProfile(root);
   const problems = [];
+  const warnings = [];
   const text = profile ? readFileSync(join(root, profile.path), "utf8").replace(/^﻿/, "") : "";
   const old = profile?.kind === "旧结构";
   const layers = old ? dirMap(text) : {};
@@ -268,12 +232,15 @@ export function readMapping(root) {
       if (bad) { problems.push(`“我关注的”里：${bad}`); continue; }
       if (isAbs(rawFolder) || !(folder === "." ? rootPatterns(parsePatterns(match)) : safeRel(folder))) { problems.push(`“${type}”的文件夹要写知识库里面的；用 . 表示根目录时，要在“文件怎么认”逐个写明顶层文件夹（现在是 ${rawFolder || "空的"}）`); continue; }
       if (classes.some((c) => c.type === type)) { problems.push(`“${type}”写了两次，只认第一次`); continue; }
-      const map = {};
-      for (const [k, v] of Object.entries(parseStatusMap(statusMap))) {
-        const phase = toPhase(type, v);
-        if (phase) map[k] = phase; else map[k] = v;
+      const location = statusMapLocation(text, type, profile?.path);
+      const normalized = normalizeStatusMap(type, statusMap, location);
+      const map = normalized.map;
+      problems.push(...normalized.problems);
+      if (normalized.legacy) {
+        const corrected = [...row];
+        corrected[6] = normalized.normalized;
+        warnings.push(`${location}：状态对照右边用了旧的默认叫法，仍可读取；建议改成阶段写法${normalized.problems.length ? "（认不出的项仍需确认）" : ""}：\n| ${corrected.join(" | ")} |`);
       }
-      for (const [k, v] of Object.entries(map)) if (!PHASES.includes(v)) problems.push(`“${type}”的状态对照里“${k}=${v}”：右边要写三个阶段之一（${PHASES.join("、")}），左边是你自己的叫法`);
       if (/[\\/]/.test(statusField || "")) problems.push(`“${type}”要升级：请补开头字段；状态字段只认文件开头的属性。对 AI 说“检查一下我的知识库”。`);
       const names = parseNames(text, type);
       classes.push({
@@ -302,7 +269,7 @@ export function readMapping(root) {
   const upgraded = sectionTable(text, UPGRADED_SECTION);
   const upgradedOriginals = upgraded?.head[0] === UPGRADED_HEAD[0]
     ? upgraded.rows.map(([p]) => cleanPath(p)).filter((p) => !p.startsWith('/') && safeRel(p)) : [];
-  return { profile, listed, old, layers, positions, classes, problems, overlaps, upgradedOriginals };
+  return { profile, listed, old, layers, positions, classes, problems, warnings, overlaps, upgradedOriginals };
 }
 
 /** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */

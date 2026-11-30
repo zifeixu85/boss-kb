@@ -422,7 +422,7 @@ export function scan(rootIn) {
     const found = draftClass(root, type, dirs, taken);
     if (found) { classes.push(found); taken.push(found.folder); } else if (std) classes.push({ type, folder: std, confirm: "待确认", patterns: [], nameFrom: "", statusField: DEFAULT_STATUS_FIELD, statusMap: {}, names: { sections: {}, fields: {}, stripDate: false, writable: false }, state: "没有", unmapped: [], noStatus: false, others: [] });
   }
-  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, positions, classes };
+  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, warnings: mapping.warnings, positions, classes };
 }
 
 /** 草案补齐成能出清单、能写的样子：数对象、列出要补要建的项 */
@@ -783,6 +783,8 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
     `（知识库：${plan.root}。我看了目录，和要进工作台的那几份文件；别的资料没打开，也没改任何东西。）`,
     "",
   ];
+
+  if (plan.warnings?.length) out.push("可继续使用的旧登记（确认写登记后一起换成阶段，原文件状态值不改）：", ...plan.warnings.map((w) => `- ${w}`), "");
 
   // 我是怎么认的
   if (counted.length) {

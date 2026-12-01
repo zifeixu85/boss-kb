@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // 老板知识库：升级检查（约定“骨架与对象格式”9.6）。读已有的知识库，对出和工作台要的结构的差异，
 // 登记对照表、补老板同意的那几项、在 AGENTS.md 里加一段。不搬、不改名；默认只读，带 --write 才写。
-// 先看目录和每类几份文件的开头；要补字段的对象再看当前状态和日期线索。读对照表用 mapping.mjs；先看目录请老板划范围、读正文出“我看到的你”是梳理（references/梳理已有资料.md），不在这里。
+// 先按目录和文件内的状态线索找事项入口，每类抽样看叫法；要补字段的对象再核当前状态和日期。读对照表用 mapping.mjs；先看目录请老板划范围、读正文出“我看到的你”是梳理（references/梳理已有资料.md），不在这里。
 //
 // 用法：
 //   node upgrade.mjs "<知识库>"                         只读：出差异清单（三种）和草案
 //   node upgrade.mjs "<知识库>" --json                  草案写成 JSON（给 AI 改：位置、每类怎么认、状态对照、叫法）
 //   node upgrade.mjs "<知识库>" --plan "<草案.json>"    按改过的草案再出一遍清单（还是只读），要写的全文都打出来
 //   node upgrade.mjs "<知识库>" [--plan …] --write [--accept 建-收件箱,补状态-项目] [--no-map]
-//       老板确认后才带 --write：写对照表；AGENTS.md 加一段（--no-map 不加）；--accept 里点名的补和建才做（all 是全部）
+//       老板确认后才带 --write：写对照表；AGENTS.md 加一段（--no-map 不加）；--accept 里点名的补和建才做（all 不含新建文件夹，建文件夹必须点名）
 // 退出码：0 正常，1 参数或草案不对，2 文件夹不存在。
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, lstatSync, writeFileSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -20,6 +20,7 @@ import {
 import { STATUS_KEYS, FIELD_SYNONYM, bodyStatusClue, bodyOf, missingFields, fieldKey, objectFieldPlan, insertFields } from "./upgrade-fields.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
 import { resolveLayout as checkLayout } from "./lib.mjs";
+import { discoverItems, combineLocations, itemLocations } from "./upgrade-items.mjs";
 
 export const MAP_START = "<!-- 知识库对照 开始｜由老板知识库的升级检查维护，再检查一次会整段替换；我自己的话写在这段外面 -->";
 export const MAP_END = "<!-- 知识库对照 结束 -->";
@@ -33,6 +34,8 @@ const isFile = (p) => { try { return statSync(p).isFile(); } catch { return fals
 const isLinkPath = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
 const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "未知");
 const base = (rel) => rel.split("/").pop();
+const itemFolder = (root, rel) => isFile(join(root, rel, 'README.md')) && (
+  isFile(join(root, rel, '动态.md')) || isDir(join(root, rel, '资料')) || isDir(join(root, rel, '产出')));
 
 /** 文件夹名像哪一样东西 */
 const POS_HINT = {
@@ -70,22 +73,28 @@ export const EMPTY_README = {
 export const emptyReadme = (key) => { const r = EMPTY_README[key]; return r ? `# ${r[0]}\n${r[1]}\n${r[2]}\n` : null; };
 
 /** 根目录给人看的导航。规矩和登记仍在原处，这里只带路。 */
-export function rootReadme(plan) {
+export function rootReadme(plan, accept = new Set()) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p.path]));
   // 普通 Markdown 链接：指文件夹也能点开，哪种结构的库都过得了检查（双链指文件夹会被报成断链）
   const href = (path) => (/\s/.test(path) ? `<${path}>` : path);
   const link = (label, path) => `- [${label}](${href(path)})`;
+  const entry = (key) => {
+    const p = plan.positions.find((p) => p.key === key);
+    return p && (!['没有', '用到时再建', '登记的找不到了'].includes(p.state) || accepted(accept, `建-${key}`)) ? [link(key, pos[key])] : [];
+  };
   const focus = plan.classes.filter((c) => c.state !== "没有" || c.count).flatMap((c) => c.folder === "."
     ? [...new Set(c.patterns.map((p) => p.split("/")[0]))].map((f) => link(`${c.type}：${f}`, `${f}/`))
     : [link(c.type === "项目" ? "在办的事" : c.type, `${c.folder}/`)]);
   return `# 我的知识库\n\n这里放着关于我、在办的事和做事用的资料。人可以从这里找，AI 按登记找。\n\n## 从哪开始\n\n第一次来，先看关于我；要推进一件事，就到下面对应的入口。想接着补资料，跟 AI 说“继续建库”。\n\n## 主要入口\n\n${[
-    link("关于我", pos.关于我), ...focus, link("原件", pos.原件), link("报告", pos.报告),
+    ...entry("关于我"), ...focus, ...entry("原件"), ...entry("报告"),
   ].join("\n")}\n\n## 规矩和登记\n\n- [AGENTS.md](AGENTS.md)：AI 的工作规矩。\n- [${plan.profileTarget || ROOT_PROFILE}](${href(plan.profileTarget || ROOT_PROFILE)})：各样东西放在哪、每类怎么认的登记表。\n`;
 }
 
 /** 知识库这边不管的位置：没有就不提 */
 const NOT_OURS = new Set(["助理", "你是谁这一页"]);
 const CLASS_NEW_FOLDER = { 项目: "02-项目", 客户: "10-客户" };
+// “都按你说的办”只接受补齐项；建文件夹必须单独点名。
+const accepted = (accept, id) => accept.has(id) || (accept.has("all") && !id.startsWith("建-"));
 
 /**
  * 状态的常见叫法归到三个阶段（只是提议，老板确认才算）。先认已结束、再认未开始、最后进行中：“待签约”算未开始；
@@ -291,6 +300,7 @@ function countClass(root, cls, logDir) {
 function draftClass(root, type, dirs, taken) {
   const cands = [];
   for (const d of dirs.filter((x) => x.level <= 2 && CLASS_HINT[type].test(base(x.rel)) && !(type === "案例" && /素材/.test(base(x.rel))))) {
+    if (itemFolder(root, d.rel)) continue; // 这是事项本身，不是装着若干事项的分类目录
     if (taken.some((t) => d.rel === t || d.rel.startsWith(`${t}/`))) continue;
     if (cands.some((c) => d.rel.startsWith(`${c.folder}/`))) continue;
     const lay = detectLayout(root, d.rel);
@@ -315,6 +325,14 @@ function draftClass(root, type, dirs, taken) {
     main.objects = listObjects(root, { type, folder: main.folder, patterns: main.lay.patterns, nameFrom: "", statusField: DEFAULT_STATUS_FIELD, statusMap: {}, names: {} });
     main.asData = matchFiles(root, main.folder, ["*.md"]).filter((r) => !isSummaryName(r.split("/").pop()) && !NOT_OBJECT.test(r.split("/").pop()));
   }
+  // 认法一致的同类可以原地登记多处，不必搬到最多的那个文件夹。
+  const compatible = cands.filter((c) => c.lay.nameFrom === main.lay.nameFrom);
+  const combined = combineLocations(compatible.map((c) => ({ folder: c.folder, patterns: c.lay.patterns })));
+  if (compatible.length > 1) {
+    main.folder = combined.folder;
+    main.lay.patterns = combined.patterns;
+    main.objects = [...new Map(compatible.flatMap((c) => c.objects).map((o) => [o.rel, o])).values()];
+  }
   const seen = detectNames(root, type, main.objects);
   const names = seen.names;
   if (main.lay.nameFrom.includes("上一级") && main.objects.filter((o) => /^\d{4}-?\d{2}-?\d{2}/.test(o.rel.split("/").slice(-2)[0])).length >= main.objects.length / 2) names.stripDate = true;
@@ -322,7 +340,7 @@ function draftClass(root, type, dirs, taken) {
     type, folder: main.folder, confirm: "待确认", patterns: main.lay.patterns, nameFrom: main.lay.nameFrom,
     statusField: seen.statusField || DEFAULT_STATUS_FIELD, statusMap: seen.statusMap, names,
     state: "叫法不一样", unmapped: seen.unmapped, noStatus: !seen.statusField, sampled: seen.sampled,
-    others: cands.slice(1).map((c) => ({ folder: c.folder, count: c.objects.length, latest: day(c.latest) })), asData: main.asData || [],
+    others: cands.filter((c) => !compatible.includes(c)).map((c) => ({ folder: c.folder, count: c.objects.length, latest: day(c.latest) })), asData: main.asData || [],
   };
 }
 
@@ -338,6 +356,8 @@ export function scan(rootIn) {
   const layout = resolveLayout(root);
   const noRead = layout.noRead || [];
   const dirs = listDirs(root, 3, noRead);
+  const numbered = dirs.some((d) => d.level === 1 && /^\d+[-_、]/.test(base(d.rel)));
+  const proposedPath = (path) => numbered ? path : path.replace(/^\d+[-_、]/, '');
   const projectTeam = dirs.some(d => d.rel === "助理") && hasProjectTeam(root);
   const exists = (p) => existsSync(join(root, p));
   const kind = mapping.old ? "旧结构" : mapping.profile ? "已有登记" : "自己的结构";
@@ -345,7 +365,7 @@ export function scan(rootIn) {
   // 位置
   const positions = [];
   const pick = (key) => positions.find((p) => p.key === key);
-  const findDir = (re, under = null) => dirs.filter((d) => (under ? d.rel.startsWith(`${under}/`) && d.level <= under.split("/").length + 1 : d.level <= 2) && re.test(base(d.rel)))
+  const findDir = (re, under = null) => dirs.filter((d) => (under ? d.rel.startsWith(`${under}/`) && d.level <= under.split("/").length + 1 : d.level <= 2) && re.test(base(d.rel)) && !itemFolder(root, d.rel))
     .sort((a, b) => a.level - b.level || a.rel.length - b.rel.length)[0]?.rel || null;
   for (const key of ["关于我", "收件箱", "原件", "报告"]) {
     const cur = mapping.positions[key];
@@ -358,7 +378,7 @@ export function scan(rootIn) {
     else {
       // 关于我也可能是“全局”下面的一份文件；登记它的父目录，助理才有地方放。
       const g = findDir(POS_HINT[key]) || (key === "关于我" ? dirs.find((d) => d.level <= 2 && isFile(join(root, d.rel, "关于我.md")))?.rel : null);
-      positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: cur.path, state: key === "原件" ? "用到时再建" : "没有" });
+      positions.push(g ? { key, path: g, state: "叫法不一样" } : { key, path: proposedPath(cur.path), state: key === "原件" ? "用到时再建" : "没有" });
     }
   }
   // 约定 11.1：原件不对应工作台的页面，没有就登记默认位置、用到时再建，不问、不建空文件夹
@@ -420,9 +440,30 @@ export function scan(rootIn) {
       continue;
     }
     const found = draftClass(root, type, dirs, taken);
-    if (found) { classes.push(found); taken.push(found.folder); } else if (std) classes.push({ type, folder: std, confirm: "待确认", patterns: [], nameFrom: "", statusField: DEFAULT_STATUS_FIELD, statusMap: {}, names: { sections: {}, fields: {}, stripDate: false, writable: false }, state: "没有", unmapped: [], noStatus: false, others: [] });
+    if (found) { classes.push(found); taken.push(found.folder); }
   }
-  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, warnings: mapping.warnings, positions, classes };
+  const checked = checkLayout(root);
+  const discovery = discoverItems(root, {
+    blocked: [...noRead, ...checked.excluded, ...checked.noread, ...positions.filter((p) => !['没有', '用到时再建'].includes(p.state)).map((p) => p.path)],
+    known: classes.flatMap((c) => listObjects(root, c).map((o) => o.rel)),
+  });
+  if (discovery.objects.length) {
+    let project = classes.find((c) => c.type === '项目');
+    // 已有的特殊取名规则不能套到新发现的单文件上：留路径让老板核对，不悄悄丢弃。
+    if (project?.nameFrom || chosen) {
+      discovery.uncertain.push(...discovery.objects.map((o) => ({ ...o, reason: '发现了事项写法，但和已有分类或取名登记不同，请确认归入哪一类' })));
+    } else {
+      const location = combineLocations([...(project ? [project] : []), ...itemLocations(discovery.objects)]);
+      if (!project) {
+        project = { type: '项目', confirm: '待确认', nameFrom: '', statusField: DEFAULT_STATUS_FIELD, statusMap: {}, names: {}, state: '叫法不一样', others: [], unmapped: [] };
+        classes.push(project);
+      }
+      Object.assign(project, location);
+      const seen = detectNames(root, '项目', listObjects(root, project));
+      if (project.state !== '已登记') Object.assign(project, { statusField: seen.statusField || DEFAULT_STATUS_FIELD, statusMap: seen.statusMap, names: seen.names, unmapped: seen.unmapped, sampled: seen.sampled });
+    }
+  }
+  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, warnings: mapping.warnings, positions, classes, uncertain: discovery.uncertain };
 }
 
 /** 草案补齐成能出清单、能写的样子：数对象、列出要补要建的项 */
@@ -501,7 +542,7 @@ export function finalize(draft) {
     c.count = objects.length;
     c.by = by;
     c.examples = objects.slice(0, 3).map((o) => `${o.name}（${o.status}）`);
-    c.names_list = objects.slice(0, 12).map((o) => o.name);
+    c.names_list = objects.map((o) => o.name);
     // 汇总类的文件（原话集、价格表……）不算对象：列出来请老板核对
     c.summaries = matchFiles(root, c.folder, c.folder === "." ? c.patterns : ["*.md", "*/*.md", ...(c.patterns || [])]).filter((r) => isSummaryName(r.split("/").pop()));
     // 补状态这条路也负责补齐其余必填字段；正文只作本次预填，不写入登记。
@@ -552,6 +593,8 @@ export function finalize(draft) {
   plan.hasAgents = isFile(agents);
   plan.hasBlock = plan.hasAgents && MAP_START_RE.test(readFileSync(agents, "utf8"));
   const listed = plan.classes.filter((c) => c.state !== "没有" || exists(c.folder));
+  const recognized = new Set(listed.flatMap((c) => listObjects(root, c).flatMap((o) => [o.rel, /\/README\.md$/i.test(o.rel) ? dirname(o.rel) : o.rel])));
+  plan.uncertain = (plan.uncertain || []).filter((u) => !recognized.has(u.rel));
   if (!exists("README.md")) items.push({ id: "补根导航", kind: "缺一块", say: "一页给人看的根目录 README.md（原来的规矩和登记不动）" });
   if (!exists("index.md") && plan.kind === "自己的结构" && listed.some((c) => c.count)) {
     items.push({ id: "补总目录", kind: "缺一块", say: `没有一张总表。要补的话，我在最外层新建一份 index.md，每个${listed.filter((c) => c.count).map((c) => c.type).join("、")}一行（名称、状态、链到原文件），以后查起来不用一个个翻` });
@@ -570,11 +613,11 @@ const mdTable = (headRow, rows) => [`| ${headRow.join(" | ")} |`, `|${headRow.ma
 /** 要写进档案的几个小节：{ 标题: 正文 }。位置只写确实有的（和要建的），没有的留给默认 */
 export function profileSections(plan, accept = new Set()) {
   const out = {};
-  const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")));
+  const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && accepted(accept, `建-${p.key}`));
   // “你是谁这一页”是助理那边的说法：这里不登记；档案里本来就登记过的照留
   const keep = (p) => willExist(p) && (p.key !== "你是谁这一页" || p.state === "已登记");
   out["位置"] = mdTable(POSITION_HEAD, plan.positions.filter(keep).map((p) => [p.key, p.path]));
-  const classes = plan.classes.filter((c) => c.state !== "没有" || accept.has(`建-${c.type}`) || accept.has("all") || existsSync(join(plan.root, c.folder)));
+  const classes = plan.classes.filter((c) => c.state !== "没有" || accepted(accept, `建-${c.type}`) || existsSync(join(plan.root, c.folder)));
   out["我关注的"] = mdTable(FOCUS_HEAD, classes.map((c) => (isDefaultClass(c)
     ? [c.type, c.folder, c.confirm || "待确认", "", "", "", ""]
     : [c.type, c.folder, c.confirm || "待确认", c.patterns.join("；"), c.nameFrom || "", c.statusField && c.statusField !== DEFAULT_STATUS_FIELD ? c.statusField : c.folder === "." ? DEFAULT_STATUS_FIELD : "", formatStatusMap(c.statusMap)])));
@@ -670,7 +713,7 @@ const direct = (c, plan) => plan.ours || plan.kind === "旧结构" || (plan.root
 /** 要加进 AGENTS.md 的那一段（全文）：各样东西在哪、状态有哪几种、往来记录记在哪 */
 export function agentsBlock(plan, accept = new Set()) {
   const pos = Object.fromEntries(plan.positions.map((p) => [p.key, p]));
-  const has = (p) => ["对得上", "已登记", "叫法不一样", "旧结构"].includes(p.state) || (!NOT_OURS.has(p.key) && (accept.has(`建-${p.key}`) || accept.has("all")) && p.state !== "用到时再建");
+  const has = (p) => ["对得上", "已登记", "叫法不一样", "旧结构"].includes(p.state) || (!NOT_OURS.has(p.key) && accepted(accept, `建-${p.key}`) && p.state !== "用到时再建");
   const where = ["关于我", "助理", "收件箱", "原件", "报告"].filter((k) => has(pos[k])).map((k) => `${k}在 \`${pos[k].path}\``);
   const lines = [
     MAP_START,
@@ -678,7 +721,7 @@ export function agentsBlock(plan, accept = new Set()) {
     `- 这一段是摘要，登记在 \`${plan.profileTarget}\`（各样东西在哪、每类怎么认、状态怎么对、各自的叫法），以那份为准。我原有的文件夹和文件没有改名、没有搬动。`,
   ];
   if (where.length) lines.push(`- ${where.join("；")}。`);
-  const classes = plan.classes.filter((c) => c.count || c.state !== "没有" || accept.has(`建-${c.type}`) || accept.has("all"));
+  const classes = plan.classes.filter((c) => c.count || c.state !== "没有" || accepted(accept, `建-${c.type}`));
   for (const c of classes) {
     const how = c.patterns.length ? `认 \`${c.patterns.join("；")}\`${c.nameFrom ? `，名称取${c.nameFrom}` : ""}` : "一个一份文件（或一个文件夹里的 README.md）";
     const s = c.names.sections || {};
@@ -748,14 +791,15 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
     const line = `${c.type}：在 ${c.folder}，${c.count} 个（${by || "空的"}）；${how}；${statusSay(c)}${called.length ? `；${called.join("，")}` : ""}`;
     if (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c))) same.push(line); else { renamed.push(line); renamedNames.push(c.type); }
     if (c.unmapped?.length) decide.push(`${c.type}的状态里有这几个说法我归不了：${c.unmapped.join("、")}。各算${PHASES.join("、")}里的哪一个？`);
-    if (c.others?.length) decide.push(`${c.type}还散在别处：${c.others.map((o) => `${o.folder}（${o.count} 份，最近 ${o.latest} 改过）`).join("、")}。一类只能登记一个文件夹：这些是并到 ${c.folder}（要搬文件，我会另列清单、你逐项同意才搬）、另算一类，还是先不管？`);
+    if (c.others?.length) decide.push(`${c.type}还散在别处：${c.others.map((o) => `${o.folder}（${o.count} 份，最近 ${o.latest} 改过）`).join("、")}。这些地方的取名方式不同，请确认算哪些事项、名称怎么取；可以原地登记多处，不用搬文件。`);
     const missing = SECTION_KEYS.filter((k) => !s[k]);
     if (c.state !== "已登记" && c.count && missing.length && !isDefaultClass(c)) optional.push(`${c.type}的文件里我没认出这几块：${missing.join("、")}。有的话告诉我小标题叫什么；没有就留空，工作台上这一块不显示`);
     for (const f of c.fills || []) {
-      if (!f.value || f.from === "拿不准") unsure.push({ type: c.type, name: f.name, seen: f.seen, source: f.source });
+      if (!f.value || f.from === "拿不准") unsure.push({ type: c.type, name: f.name, rel: f.rel, seen: f.seen, source: f.source });
       else if (f.value) read.push({ type: c.type, name: f.name, value: f.value, seen: f.seen, from: f.from, phase: c.statusMap[f.value] || toPhase(c.type, f.value), updated: f.updated, dateFrom: f.dateFrom, confirm: f.confirm, privacy: f.privacy, source: f.source });
     }
   }
+  for (const u of plan.uncertain || []) decide.push(`${u.rel}：${u.reason}。这处算不算一件事？算的话告诉我入口和归哪一类。`);
   for (const x of plan.problems || []) decide.push(x);
   const navigation = plan.items.find((i) => i.id === "补根导航");
   if (navigation) optional.push(`${navigation.say}。想补时选“补根导航”；不补也能照登记读`);
@@ -769,7 +813,8 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const empty = seen.filter((c) => !c.count).map((c) => c.type);
   const unit = { 项目: "件", 客户: "家" };
   const have = counted.length ? `${counted.map((c) => `${c.type} ${c.count} ${unit[c.type] || "个"}`).join("、")}我都认出来了` : empty.length ? `${empty.join("、")}放哪已经清楚，只是里面现在还是空的` : "项目、客户这些我一类也没认出来";
-  const settled = !plan.profileChanges && !lack.length && !none.length && !decide.length && !fillItems.length;
+  const uncertainPaths = new Set([...(plan.uncertain || []).map((u) => u.rel), ...unsure.map((u) => u.rel), ...seen.flatMap((c) => (c.others || []).map((o) => o.folder))]);
+  const settled = !uncertainPaths.size && !plan.profileChanges && !lack.length && !none.length && !decide.length && !fillItems.length;
   const allSet = settled && plan.hasBlock;
   const verdict = allSet ? `都对得上，不用改什么。${have}。`
     : settled ? `各样东西在哪已经登记好了，可以直接接工作台。${have}。只剩一件小事要你定。`
@@ -778,9 +823,9 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const canPages = [counted.length ? `“我关注的”（${counted.map((c) => c.type).join("、")}）` : null, has("报告") ? "报告页" : null, has("收件箱") ? "驾驶舱里“要你确认的资料”" : null].filter(Boolean);
   const notPages = [!has("报告") ? "报告页（要先有放报告的文件夹）" : null, !has("收件箱") ? "驾驶舱里“要你确认的资料”（要先有收件箱）" : null].filter(Boolean);
   const out = [
-    `结论：${verdict}`,
+    `结论：${verdict}${uncertainPaths.size ? `另有 ${uncertainPaths.size} 处拿不准，见“要你定的”。` : ""}`,
     `登记好以后，工作台上${canPages.length ? `能用的：${canPages.join("、")}` : "还没有能用的页面"}${notPages.length ? `；还用不了：${notPages.join("、")}` : ""}。`,
-    `（知识库：${plan.root}。我看了目录，和要进工作台的那几份文件；别的资料没打开，也没改任何东西。）`,
+    `（知识库：${plan.root}。我看了目录和文件里的事项线索；登记为不读的位置没打开，也没改任何东西。）`,
     "",
   ];
 
@@ -810,7 +855,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
 
   // 要你定的：拿不准的状态 → 写登记（含地图、补状态）→ 建空文件夹和总目录
   const asks = [];
-  if (unsure.length) asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（原文“${u.seen}”）`).join("；")}。算未开始、进行中还是已结束？${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
+  if (unsure.length) asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（${u.rel}，原文“${u.seen}”）`).join("；")}。算未开始、进行中还是已结束？${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
   asks.push(...decide);
   const writeParts = [
     plan.profileChanges ? `把上面认的写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : `新建一份 ${plan.profileTarget}`}` : null,
@@ -819,15 +864,15 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   ].filter(Boolean);
   const nums = ["①", "②", "③"];
   if (writeParts.length) asks.push(`同意我${writeParts.length > 1 ? `做这 ${writeParts.length} 件事吗：${writeParts.map((x, i) => `${nums[i]} ${x}`).join("；")}` : `${writeParts[0]}吗`}？${map ? "不想动 AGENTS.md 也行，说一声，登记照写。" : "这次保留原 AGENTS.md，登记照写。"}`);
-  const builds = [...none.map((i) => i.id.replace(/^建-/, "")), ...lack.map((i) => (i.id === "补总目录" ? "一张总目录（index.md）" : i.id))];
-  if (builds.length) asks.push(`${none.length ? `${none.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有，要不要各建一个空文件夹` : ""}${none.length && lack.length ? "，再" : lack.length ? "要不要" : ""}${lack.length ? `补${lack.map((i) => (i.id === "补总目录" ? "一张总目录 index.md（每个对象一行、链到原文件）" : i.say)).join("、")}` : ""}？`);
+  if (none.length) asks.push(`要新建空文件夹，需单独说“建”并点名：${none.map((i) => `${i.id.replace(/^建-/, "")}（${i.mkdir}）`).join("、")}。这次先不建也可以。`);
+  if (lack.length) asks.push(`要不要补${lack.map((i) => i.id === "补总目录" ? "一张总目录 index.md（每个对象一行、链到原文件）" : i.say).join("、")}？`);
   out.push("要你定的：");
   if (asks.length) asks.forEach((x, i) => out.push(`${i + 1}. ${x}`)); else out.push("（没有）");
   // 拿不准的，按原文各给一个倾向：原文说过已经没续、不合作了的倾向已结束；只是有点悬、可能怎样的，还没说结束，倾向进行中
   const lean = (u) => (/没续|没再合作|已经不合作|不合作了|流失/.test(u.seen) && !/可能|也许|说不定|怕/.test(u.seen) ? "已结束" : "进行中");
   const leaning = unsure.filter((u) => /没续|没再合作|有点悬/.test(u.seen));
   const rec = leaning.map((u) => `${u.name}算${lean(u)}`);
-  if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”${rec.length ? `（${leaning.map((u) => `${u.name}${lean(u) === "已结束" ? "原文说已经没续了" : "还没说结束"}`).join("，")}；照你的实际情况改。）` : ""}也可以只挑几条。我收到你的回答才动手。`);
+  if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”${rec.length ? `（${leaning.map((u) => `${u.name}${lean(u) === "已结束" ? "原文说已经没续了" : "还没说结束"}`).join("，")}；照你的实际情况改。）` : ""}这句话不包含新建空文件夹，也不替你决定拿不准的事项或状态；要建请单独说“建报告”或“建收件箱”。也可以只挑几条。我收到你的回答才动手。`);
   else out.push("", "你确认以后我才动手。");
   out.push("");
 
@@ -890,12 +935,12 @@ function indexText(plan, root, logDir, accept = new Set()) {
 }
 
 /**
- * 动手（老板确认以后）。accept：同意的补和建（id 的集合，"all" 是全部）；map：加不加 AGENTS.md 那一段。
+ * 动手（老板确认以后）。accept：同意的补和建（id 的集合，"all" 不含建文件夹）；map：加不加 AGENTS.md 那一段。
  * 改已有文件之前先备份到 backupRoot。dryRun 只返回会做什么。
  */
 export function apply(plan, { accept = new Set(), map = true, dryRun = false, backupRoot = locations().backupRoot } = {}) {
   const root = plan.root;
-  const ok = (id) => accept.has("all") || accept.has(id);
+  const ok = (id) => accepted(accept, id);
   const unknown = [...accept].filter((id) => id !== "all" && !plan.items.some((i) => i.id === id));
   if (unknown.length) throw new Error(`这几项不在清单里：${unknown.join("、")}（清单里有：${plan.items.map((i) => i.id).join("、") || "没有可选的项"}）`);
   const todo = [];
@@ -931,7 +976,7 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   const after = upsertSections(before ?? NEW_PROFILE(today()), profileSections(actualPlan, accept));
   if (after !== before) todo.push({ op: "write", path: plan.profileTarget, text: after, say: before === null ? `新建 ${plan.profileTarget}，写下登记` : `在 ${plan.profileTarget} 里写下登记（只动“位置”“我关注的”“叫法”和“升级补字段的原有文件”这几节）` });
   if (ok("补总目录") && plan.items.some((i) => i.id === "补总目录")) todo.push({ op: "write", path: "index.md", text: indexText(plan, root, logDir, accept), say: "新建 index.md（总目录）" });
-  if (ok("补根导航") && plan.items.some((i) => i.id === "补根导航") && !existsSync(join(root, "README.md"))) todo.push({ op: "write", path: "README.md", text: rootReadme(plan), say: "新建 README.md（给人看的导航）" });
+  if (ok("补根导航") && plan.items.some((i) => i.id === "补根导航") && !existsSync(join(root, "README.md"))) todo.push({ op: "write", path: "README.md", text: rootReadme(plan, accept), say: "新建 README.md（给人看的导航）" });
   if (map) {
     const file = join(root, "AGENTS.md");
     const old = isFile(file) ? strict("AGENTS.md") : "";
@@ -973,6 +1018,7 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
 const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--plan "<草案.json>"] [--write [--accept 项1,项2|all] [--no-map]]
   不带 --write 只读：出差异清单。--json 把草案打成 JSON（改好以后用 --plan 带回来）。
   --write 老板确认以后才带：写对照表、AGENTS.md 加一段（--no-map 不加）；--accept 点名的补和建才做。
+  --accept all 表示“都按你说的办”，不包含新建空文件夹；要建必须点名，如 --accept all,建-报告。
   --backup-root "<备份文件夹>" 指定这次备份位置；不带时仍用用户文件夹/.boss-kb/备份。
   --set "半亩书店=进行中,栖木咖啡=已结束" 老板对拿不准的状态说了算哪个，按名称带进去（补状态时写进那份文件开头）。`;
 

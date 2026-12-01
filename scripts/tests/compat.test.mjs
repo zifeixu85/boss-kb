@@ -73,14 +73,15 @@ test('旧库根导航只是建议；没选不建，选了才建，已存在不�
   assert.ok(!finalize(scan(root)).items.some((i) => i.id === '补根导航'));
 });
 
-test('自动摸底认全局里的关于我、正文状态、当前情况和同目录动态；仍需核对扫描范围', () => {
+test('自动摸底认全局里的关于我、正文状态、当前情况和同目录动态，四件事项全部认出', () => {
   const root = copy(); const before = snapshot(root); const p = scan(root);
   assert.equal(p.positions.find((x) => x.key === '关于我').path, '全局');
   const c = p.classes.find((x) => x.type === '项目');
   assert.equal(c.statusField, '状态');
   assert.ok(finalize(p).classes.find((c) => c.type === '项目').fills.some((f) => f.from === '正文' && f.value === '进行中'));
   assert.deepEqual(c.names.sections, { 现在: '当前情况', 下一步: '下一步', 来源: '资料与成果入口', 往来记录: '动态.md' });
-  assert.equal(listObjects(root, c).length, 2, '扫描只是草案，不自动把内容创作判成项目');
+  assert.equal(listObjects(root, c).length, 4, '同一种事项写法跨领域也全部登记');
+  assert.deepEqual(new Set(listObjects(root, c).map((o) => o.name)), new Set(['预约家电检修', '年末培训复盘文章', '云汀商贸新人培训', '栖禾制造主管训练']));
   assert.deepEqual(snapshot(root), before);
 });
 

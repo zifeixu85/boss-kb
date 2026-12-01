@@ -154,7 +154,7 @@ test("升级检查：只读——三份假数据跑完清单，一个文件都�
     const before = hashes(root);
     const r = cli(root);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /别的资料没打开，也没改任何东西/);
+    assert.match(r.stdout, /登记为不读的位置没打开，也没改任何东西/);
     assert.deepEqual(hashes(root), before, name);
   }
 });
@@ -249,7 +249,7 @@ test("升级检查：清单分三种，每种怎么处理都写明；没有的�
   const text = report(plan(FIX("自定义")), { full: true });
   for (const h of ["有，叫法不一样（原地登记，确认后补开头字段）", "我收到你的回答才动手"]) assert.ok(text.includes(h), h);
   assert.match(text, /还用不了：报告页（要先有放报告的文件夹）/, "没有的那样说清对应工作台哪一页");
-  assert.match(text, /报告现在没有，要不要各建一个空文件夹/);
+  assert.match(text, /新建空文件夹，需单独说“建”并点名：报告（90-日志与报告）/);
   assert.match(text, /在你的 AGENTS\.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）/);
   const first = text.slice(0, text.indexOf("—— 下面是明细"));
   assert.doesNotMatch(first, /\[|草案|脚本/, "第一屏不出现方括号标签和内部用词");
@@ -280,16 +280,18 @@ test("升级检查：有文件但没写状态——提议补，逐份列出来�
   assert.throws(() => apply(finalize(draft), { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() }), /不认识/);
 });
 
-test("升级检查：同一类散在几处——按最多的登记，其余的列出来请老板选，不自己搬", () => {
+test("升级检查：同一类散在几处——同样的认法合并登记，不搬文件", () => {
   const root = copy("自定义");
   write(root, "50-老项目/甲/项目总览.md", "---\nstatus: completed\n---\n");
   write(root, "50-老项目/乙/项目总览.md", "---\nstatus: completed\n---\n");
   const before = hashes(root);
   const p = plan(root);
   const c = cls(p, "项目");
-  assert.equal(c.folder, "30-项目实验室");
-  assert.deepEqual(c.others.map((o) => [o.folder, o.count]), [["50-老项目", 2]]);
-  assert.match(report(p), /项目还散在别处：50-老项目（2 份.*并到 30-项目实验室（要搬文件，我会另列清单、你逐项同意才搬）、另算一类，还是先不管/);
+  assert.equal(c.folder, ".");
+  assert.equal(c.count, 6);
+  assert.deepEqual(c.others, []);
+  assert.deepEqual(c.patterns, ["30-项目实验室/*/*/项目总览.md", "50-老项目/*/项目总览.md"]);
+  assert.match(report(p), /项目 6 件/);
   assert.deepEqual(hashes(root), before);
 });
 
@@ -708,7 +710,7 @@ test("认对照表：本 Skill 建的旧结构做完升级检查，库外写的�
 });
 
 test("认对照表：体检——按登记读进来的原有文件不提示写法要改，只说登记对不对得上", () => {
-  const root = upgraded("自定义", { accept: new Set(["all"]) });
+  const root = upgraded("自定义", { accept: new Set(["all", "建-报告"]) });
   const c = checkKnowledgeBase(root);
   assert.equal(c.format, "按登记读");
   assert.deepEqual(c.errors, []);
@@ -1111,7 +1113,7 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   const fills = Object.fromEntries(cls(p, "项目").fills.map((f) => [f.rel.split("/").pop(), f.value]));
   assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
   assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);
-  assert.match(text, /拿不准算哪个阶段：[\s\S]*云杉物流（原文“有点悬”）；松果设计（原文“去年合作过今年没续”）/);
+  assert.match(text, /拿不准算哪个阶段：[\s\S]*云杉物流（[^\n]*原文“有点悬”）；松果设计（[^\n]*原文“去年合作过今年没续”）/);
   assert.match(text, /可以直接回一句：“都按你说的办，云杉物流算进行中，松果设计算已结束。”（云杉物流还没说结束，松果设计原文说已经没续了；照你的实际情况改。）/, "拿不准的按原文各给一个倾向，说明依据");
   assert.equal(cls(p, "客户").fills.find((f) => f.rel.endsWith("云杉物流.md")).value, "", "一句话的判断不替老板填");
   assert.doesNotMatch(text, /相对日期|负责人|期限/);
@@ -1150,7 +1152,7 @@ test("实测：状态从正文的口语里读——资料里有的不再问，�
   }
 });
 
-test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总和资料不算；第一屏三个问题，带一句推荐回答", () => {
+test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总和资料不算；第一屏把建空文件夹单独列问，带一句推荐回答", () => {
   const root = kb(MUJIN);
   rmSync(join(root, "AGENTS.md"));
   const p = plan(root);
@@ -1165,8 +1167,8 @@ test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总
   assert.match(first, /云栖联合办公：“报了价没回” → 未开始/);
   assert.match(first, /没写，先按“在卖”/, "产品没写的默认在卖，不逐个问");
   const qs = first.slice(first.indexOf("要你定的：")).split("\n").filter((l) => /^\d+\. /.test(l));
-  assert.equal(qs.length, 3, qs.join("\n"));
-  assert.match(qs[0], /拿不准算哪个阶段：半亩书店（原文“有点悬，店长说年底可能不续了”）；栖木咖啡/);
+  assert.equal(qs.length, 4, qs.join("\n"));
+  assert.match(qs[0], /拿不准算哪个阶段：半亩书店（[^\n]*原文“有点悬，店长说年底可能不续了”）；栖木咖啡/);
   assert.match(first, /可以直接回一句：“都按你说的办，半亩书店算进行中，栖木咖啡算已结束。”/);
   assert.doesNotMatch(first, /\[|草案|脚本|相对日期|负责人/);
 });
@@ -1209,20 +1211,20 @@ test("约定 11.1：升级检查不问、不建原件文件夹；登记默认位
   assert.doesNotMatch(first, /建原件|建.*99-原始材料|原件现在没有/);
   apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
   assert.ok(!existsSync(join(root, "99-原始材料")));
-  assert.equal(readMapping(root).positions.原件.path, "99-原始材料", "位置表里登记默认位置");
+  assert.equal(readMapping(root).positions.原件.path, "原始材料", "不带编号的库，预留原件位置也不带编号");
   assert.doesNotMatch(read(root, "AGENTS.md"), /原件/);
   assert.deepEqual(checkKnowledgeBase(root).errors, []);
 });
 
 test("约定 11.2：升级检查和新建空库建出来的空文件夹各放一份三行以内的说明；说明不会被认成对象", () => {
   const root = kb({ "客户/张总.md": "# 张总\n" });
-  apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
-  for (const d of ["00-收件箱", "90-日志与报告"]) {
+  apply(plan(root), { accept: new Set(["all", "建-收件箱", "建-报告"]), backupRoot: backupRoot() });
+  for (const d of ["收件箱", "日志与报告"]) {
     const t = read(root, `${d}/README.md`);
     assert.ok(t.trim().split("\n").length <= 3, d);
     assert.match(t, /工作台/);
   }
-  assert.match(read(root, "00-收件箱/README.md"), /要你确认的资料/);
+  assert.match(read(root, "收件箱/README.md"), /要你确认的资料/);
   const fresh = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
   runInitNew(fresh, { date: "2026-11-26" });
   for (const l of NEW_LAYERS) assert.ok(read(fresh, `${l.id}/README.md`).trim().split("\n").length <= 3, l.id);

@@ -248,8 +248,12 @@ test("升级检查：自定义结构——客户是“客户-<名>.md”，状�
 test("升级检查：清单分三种，每种怎么处理都写明；没有的那几样说清对应工作台哪一页", () => {
   const text = report(plan(FIX("自定义")), { full: true });
   for (const h of ["有，叫法不一样（原地登记，确认后补开头字段）", "我收到你的回答才动手"]) assert.ok(text.includes(h), h);
-  assert.match(text, /还用不了：报告页（要先有放报告的文件夹）/, "没有的那样说清对应工作台哪一页");
-  assert.match(text, /新建空文件夹，需单独说“建”并点名：报告（90-日志与报告）/);
+  assert.match(text, /能用的：“我关注的”（项目、客户）、报告页、驾驶舱里“要你确认的资料”。/, "默认要建的报告算进能用的页面");
+  assert.match(text, /我会新建 1 个文件夹（“都按你说的办”就包含）：报告放在 90-日志与报告——总助出的日报、周报放这（里面分日报、周报两个位置），工作台的报告页读这里。放这里是因为你最外层的文件夹带编号/);
+  assert.match(text, /不要就说“不建报告”；想放别处，告诉我放哪/);
+  const skip = report(plan(FIX("自定义")), { full: true, accept: new Set(["all", "不建-报告"]) });
+  assert.match(skip, /还用不了：报告页（要先有放报告的文件夹）/, "说了不建的，说清对应工作台哪一页用不了");
+  assert.match(skip, /你说了先不建：报告。工作台上对应那一页先用不了，以后说“建报告”再补/);
   assert.match(text, /在你的 AGENTS\.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）/);
   const first = text.slice(0, text.indexOf("—— 下面是明细"));
   assert.doesNotMatch(first, /\[|草案|脚本/, "第一屏不出现方括号标签和内部用词");
@@ -370,7 +374,7 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
-  assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有。/, "结论里点名，不说“6 样”“1 样”");
+  assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有，我按你库的习惯新建。/, "结论里点名，不说“6 样”“1 样”");
   assert.ok(at("把上面认的写成登记") < at("末尾加一段"), "写登记、动 AGENTS.md 放在同一问里分开列");
   assert.doesNotMatch(text, /你是谁这一页/, "这是助理那边的说法：不登记、不提");
   const own = copy("自定义");
@@ -1109,7 +1113,8 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   assert.equal(cls(p, "产品").count, 2);
   const text = report(p);
   assert.match(text, /这几份我当成资料，没算成一个个对象：客户原话集、成交反馈、价格表/);
-  assert.match(text, /^登记好以后，工作台上能用的：“我关注的”（项目、客户、产品）；还用不了：报告页/m, "说清补了有什么用");
+  assert.match(text, /^登记好以后，工作台上能用的：“我关注的”（项目、客户、产品）、报告页、驾驶舱里“要你确认的资料”。/m, "说清补了有什么用：默认新建的报告、收件箱也算上");
+  assert.match(text, /报告放在 90-日志与报告——[^\n]*；收件箱放在 00-收件箱——[^\n]*。放这里是因为你最外层的文件夹带编号，跟着编号放在最外层。/, "带编号的库跟着编号，理由只说一次");
   const fills = Object.fromEntries(cls(p, "项目").fills.map((f) => [f.rel.split("/").pop(), f.value]));
   assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
   assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);

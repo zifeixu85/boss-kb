@@ -104,28 +104,123 @@ test('原库有编号时延续编号建议', () => {
   assert.equal(plan(root).positions.find((p) => p.key === '报告').path, '90-日志与报告');
 });
 
-test('都按你说的办通过真实 CLI 执行，目录集合不变；预览、登记、AGENTS 都不冒充已建', () => {
+const hashOf = (r) => Object.fromEntries(readdirSync(r, { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(join(r, f), 'utf8')]));
+const added = (before, after) => after.filter((d) => !before.includes(d));
+
+test('都按你说的办通过真实 CLI 执行：只新增报告（含日报、周报）和收件箱，放在“全局”那一层，不新增客户等业务类别文件夹', () => {
   const root = fixture('事项文件夹写法'), before = directories(root);
   const p = plan(root);
   const preview = report(p, { full: true, accept: new Set(['all']) });
-  assert.match(preview, /这句话不包含新建空文件夹/);
+  assert.match(first(p), /我会新建 2 个文件夹（“都按你说的办”就包含）：报告放在 全局\/报告——总助出的日报、周报放这[^\n]*；收件箱放在 全局\/收件箱——新材料先放这，工作台驾驶舱里“要你确认的资料”读这里。放这里是因为你的库有“全局”这一层/);
+  assert.match(preview, /这句话包含新建报告、收件箱，不包含新建别的文件夹/);
+  assert.doesNotMatch(first(p), /这句话不包含新建空文件夹|需单独说“建”/);
   const r = spawnSync(process.execPath, [join(here, '../upgrade.mjs'), root, '--write', '--accept', 'all', '--backup-root', temp()], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(directories(root), before);
+  assert.deepEqual(added(before, directories(root)), ['全局/报告', '全局/报告/周报', '全局/报告/日报', '全局/收件箱'].map((d) => join(...d.split('/'))));
+  for (const d of ['全局/报告', '全局/报告/日报', '全局/报告/周报', '全局/收件箱']) {
+    const t = readFileSync(join(root, d, 'README.md'), 'utf8');
+    assert.ok(t.trim().split('\n').length <= 3, d); assert.match(t, /工作台/, d);
+  }
   const m = readMapping(root);
-  assert.equal(m.positions.报告.from, '默认');
-  assert.equal(m.positions.收件箱.from, '默认');
-  assert.doesNotMatch(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /报告在|收件箱在/);
+  assert.deepEqual([m.positions.报告, m.positions.收件箱], [{ path: '全局/报告', from: '登记' }, { path: '全局/收件箱', from: '登记' }]);
+  assert.equal(m.positions['往来记录（写不进原文件时放这）'].path, '全局/往来记录', '往来记录不塞进只放报告的文件夹');
+  const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.match(agents, /收件箱在 `全局\/收件箱`/);
+  assert.match(agents, /报告在 `全局\/报告`（日报放 `全局\/报告\/日报`，周报放 `全局\/报告\/周报`）/);
+  assert.deepEqual(checkKnowledgeBase(root).errors, []);
+  assert.equal(objects(root, readMapping(root)).length, 4, '新建的说明文件不被认成事项');
 });
 
-test('all 加单独点名只建选定位置；新根导航不链接未建的空目录', () => {
+test('最小骨架没有“全局”这一层：报告、收件箱放最外层，不带编号；说“不建报告”就不建、也不登记', () => {
+  const root = fixture('事项最小骨架'), before = directories(root);
+  apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  assert.deepEqual(added(before, directories(root)), ['收件箱', '日志与报告', '日志与报告/周报', '日志与报告/日报'].map((d) => join(...d.split('/'))));
+  assert.equal(readMapping(root).positions.报告.path, '日志与报告');
+  const other = fixture('事项最小骨架'), was = directories(other);
+  const p = plan(other);
+  assert.match(report(p, { accept: new Set(['all', '不建-报告']) }), /你说了先不建：报告/);
+  apply(p, { accept: new Set(['all', '不建-报告']), backupRoot: temp() });
+  assert.deepEqual(added(was, directories(other)), ['收件箱']);
+  const m = readMapping(other);
+  assert.equal(m.positions.报告.from, '默认');
+  assert.equal(m.positions.收件箱.path, '收件箱');
+  assert.doesNotMatch(readFileSync(join(other, 'AGENTS.md'), 'utf8'), /报告在/);
+});
+
+test('库里已有“周报”文件夹：登记现成的，不新建报告', () => {
+  for (const name of ['事项最小骨架', '事项文件夹写法']) {
+    const root = fixture(name);
+    const at = name === '事项最小骨架' ? '工作/周报' : '全局/周报';
+    put(root, `${at}/2026-W48.md`, '# 第 48 周\n');
+    const before = directories(root), p = plan(root);
+    const want = name === '事项最小骨架' ? '工作/周报' : '全局';
+    assert.deepEqual(p.positions.find((x) => x.key === '报告'), { key: '报告', path: want, state: '叫法不一样', why: p.positions.find((x) => x.key === '报告').why });
+    assert.match(p.positions.find((x) => x.key === '报告').why, new RegExp(`你已有 ${at}`));
+    assert.ok(!p.items.some((i) => i.id === '建-报告'));
+    apply(p, { accept: new Set(['all']), backupRoot: temp() });
+    assert.ok(!added(before, directories(root)).some((d) => /报告/.test(d)), name);
+    assert.equal(readMapping(root).positions.报告.path, want);
+    assert.equal(objects(root, readMapping(root)).length, name === '事项最小骨架' ? 2 : 4, '报告位置不吞掉事项');
+    assert.doesNotThrow(() => apply(plan(root), { accept: new Set(['建-报告']), backupRoot: temp() }), '已有现成的再说“建报告”只照常登记');
+  }
+});
+
+test('带编号的库跟着编号建：00-收件箱、90-日志与报告', () => {
+  const root = temp(); put(root, '01-工作/备课.md', '# 备课\n状态：进行中\n');
+  apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  for (const d of ['00-收件箱', '90-日志与报告', '90-日志与报告/日报', '90-日志与报告/周报']) assert.ok(existsSync(join(root, d, 'README.md')), d);
+  const m = readMapping(root);
+  assert.deepEqual([m.positions.报告.path, m.positions.收件箱.path, m.positions['往来记录（写不进原文件时放这）'].path], ['90-日志与报告', '00-收件箱', '90-日志与报告/往来记录']);
+});
+
+test('关于我仍要单独点名才建；只点名建报告时只建这一处，根导航不链接未建的目录', () => {
   const root = fixture('事项最小骨架'); rmSync(join(root, 'README.md'));
-  apply(plan(root), { accept: new Set(['all', '建-报告']), backupRoot: temp() });
-  assert.ok(existsSync(join(root, '日志与报告/README.md')));
-  assert.ok(!existsSync(join(root, '收件箱')));
+  const p = plan(root);
+  assert.match(first(p), /关于我（关于我）现在没有，这次不替你建；要建请单独说“建关于我”/);
+  apply(p, { accept: new Set(['建-报告', '补根导航']), backupRoot: temp() });
+  assert.ok(existsSync(join(root, '日志与报告/周报/README.md')));
+  assert.ok(!existsSync(join(root, '收件箱')) && !existsSync(join(root, '关于我')));
   assert.equal(readMapping(root).positions.报告.from, '登记');
-  assert.doesNotMatch(readFileSync(join(root, 'README.md'), 'utf8'), /\[关于我\]|\[原件\]/);
+  const nav = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(nav, /\[报告\]\(日志与报告\)/);
+  assert.doesNotMatch(nav, /\[关于我\]|\[原件\]/);
   assert.deepEqual(checkKnowledgeBase(root).errors, []);
+});
+
+test('已经登记过、当时没建的库：再检查一次或直接说“建报告”“建收件箱”就补建并更新登记，别的不重做', () => {
+  // 先照 3.1.2 的做法登记：都按你说的办，但没建这两个文件夹；往来记录登记在旧的默认处
+  const old = (name) => {
+    const root = fixture(name);
+    apply(plan(root), { accept: new Set(['all', '不建-报告', '不建-收件箱']), backupRoot: temp() });
+    const f = join(root, '知识库档案.md');
+    writeFileSync(f, readFileSync(f, 'utf8').replace(/\| 往来记录（写不进原文件时放这） \| [^|]+ \|/, '| 往来记录（写不进原文件时放这） | 日志与报告/往来记录 |'));
+    return root;
+  };
+  // 一、再说一次“检查一下我的知识库”，都按你说的办
+  const root = old('事项文件夹写法'), files = hashOf(root);
+  const again = plan(root);
+  assert.deepEqual(again.items.filter((i) => i.mkdir).map((i) => [i.id, i.mkdir]), [['建-报告', '全局/报告'], ['建-收件箱', '全局/收件箱']]);
+  assert.ok(again.classes.every((c) => !(c.fills || []).some((f) => f.value)), '补过的字段不再补；剩下的只是还没定状态的');
+  apply(again, { accept: new Set(['all']), backupRoot: temp() });
+  const m = readMapping(root);
+  assert.deepEqual([m.positions.报告.path, m.positions.收件箱.path, m.positions['往来记录（写不进原文件时放这）'].path], ['全局/报告', '全局/收件箱', '全局/往来记录']);
+  const now = hashOf(root);
+  for (const [f, t] of Object.entries(files)) if (!/^(知识库档案|AGENTS)\.md$/.test(f)) assert.equal(now[f], t, `${f} 不该被改`);
+  assert.match(now['AGENTS.md'], /报告在 `全局\/报告`/);
+  // 二、直接说“建收件箱”
+  const other = old('事项最小骨架'), was = hashOf(other), dirs = directories(other);
+  apply(plan(other), { accept: new Set(['建-收件箱']), backupRoot: temp() });
+  assert.deepEqual(added(dirs, directories(other)), ['收件箱']);
+  assert.equal(readMapping(other).positions.收件箱.from, '登记');
+  assert.equal(readMapping(other).positions.报告.from, '默认');
+  const after = hashOf(other);
+  for (const [f, t] of Object.entries(was)) if (!/^(知识库档案|AGENTS)\.md$/.test(f)) assert.equal(after[f], t, `${f} 不该被改`);
+  // 三、登记过的位置被挪走了：都按你说的办就在原位置补建
+  rmSync(join(other, '收件箱'), { recursive: true });
+  const lost = plan(other);
+  assert.ok(lost.items.some((i) => i.id === '建-收件箱' && i.mkdir === '收件箱'));
+  apply(lost, { accept: new Set(['all']), backupRoot: temp() });
+  assert.ok(existsSync(join(other, '收件箱/README.md')));
 });
 
 test('重复检查不重复计数，新领域再添一件可增量登记', () => {

@@ -88,7 +88,7 @@ test('自动摸底认全局里的关于我、正文状态、当前情况和同�
 test('确认后补齐四个项目开头，名称与阶段对上，25 份原文件正文一个字不变', () => {
   const root = copy(); const before = snapshot(root); register(root);
   for (const [r, text] of Object.entries(before)) assert.equal(bodyOf(read(root, r)), bodyOf(text), r);
-  assert.deepEqual(Object.keys(snapshot(root)).filter((r) => !(r in before)).sort(), ['报告/README.md', '收件箱/README.md', '知识库档案.md']);
+  assert.deepEqual(Object.keys(snapshot(root)).filter((r) => !(r in before)).sort(), ['报告/README.md', '报告/周报/README.md', '报告/日报/README.md', '收件箱/README.md', '知识库档案.md']);
   assert.doesNotMatch(read(root, '知识库档案.md'), /正文\//);
   const m = readMapping(root); assert.deepEqual(m.problems, []);
   const c = m.classes[0]; const objects = listObjects(root, c);

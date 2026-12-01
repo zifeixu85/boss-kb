@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileS
 import { join, resolve, dirname } from "node:path";
 import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
 import { profileSections, agentsBlock, emptyReadme, rootReadme } from "./upgrade.mjs";
+import { REPORT_PARTS, reportPartReadme } from "./upgrade-places.mjs";
 import { today, realInside, KB_MARK } from "./access-lib.mjs";
 import { cloudStatus, CLOUD_KEEP_NOTE } from "./lib.mjs";
 
@@ -302,6 +303,12 @@ export function planInitNew(rootArg, opts = {}) {
     else if (lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isDirectory()) actions.push({ kind: "mkdir", path: d }); // 交给 preflight 报出来
   }
   for (const l of layers) file(`${l.id}/README.md`, readmeText(l, classes));
+  // 报告按工作台的读法分日报、周报（和升级检查建的一样）：<报告>/日报/、<报告>/周报/
+  const reportDir = plan.positions.find((p) => p.key === "报告").path;
+  for (const k of Object.keys(REPORT_PARTS)) {
+    if (!lexists(join(root, reportDir, k))) actions.push({ kind: "mkdir", path: `${reportDir}/${k}` });
+    file(`${reportDir}/${k}/README.md`, reportPartReadme(k));
+  }
   file("AGENTS.md", agentsText(ctx));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));

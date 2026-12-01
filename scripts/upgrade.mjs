@@ -121,8 +121,8 @@ const CLUES = [
   { re: /(已经?)?(弄|做|办)完了|已完成|完成了|做完了|结束了|结项了|没谈成|没成交|黄了|不做了|取消了|不搞了/, phase: "已结束" },
   { re: /暂停|先放着|先放一放|搁置|搁着|停一停|先不做/, phase: "已结束" },
   { re: /^(还在)?进行中|正在做|在推进|推进中|接下来|下一步[:：]/, phase: "进行中" },
-  { re: /在合作|合作中|一直在合作|长期合作|还在用/, phase: "进行中" },
-  { re: /还在谈|在谈|有意向|还没开始|准备做|打算做/, phase: "未开始" },
+  { re: /在合作|合作中|一直在合作|长期合作|还在用|方案中|还在谈|在谈/, phase: "进行中" },
+  { re: /有意向|还没开始|准备做|打算做/, phase: "未开始" },
   { re: /^(在卖|上架了|有在卖)/, phase: "进行中", only: "产品" },
 ];
 const FUTURE = /要在|之前|前做|争取|计划|打算|准备|希望|想在/;
@@ -154,7 +154,7 @@ export function statusFromText(type, text) {
 
 /** 老板定过的几种说法，先认（2026-11-26：“报了价没回”算未开始） */
 const DECIDED = [[/报了?价|报过价|发了?方案|等.*回(复|话)?$/, "未开始"]];
-const guessPhase = (value) => DECIDED.find(([re]) => re.test(value))?.[1] || (UNSURE.test(value) && !SURE.has(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
+const guessPhase = (value) => toPhase("项目", value) || DECIDED.find(([re]) => re.test(value))?.[1] || (UNSURE.test(value) && !SURE.has(value) ? null : PHASE_SYNONYM.find(([re]) => re.test(value))?.[1] || null);
 const SECTION_SYNONYM = {
   现在: /^(现在|当前状态|现状|当前进展|当前情况|当前判断与下一步|状态)/,
   下一步: /^(下一步|待办|todo|next)/i,
@@ -555,22 +555,49 @@ export function finalize(draft) {
     }).filter((o) => o && (Object.keys(o.fieldPlan.fields).length || o.status === NO_STATUS)) : [];
     if (candidates.length) {
       const known = new Map((c.fills || []).filter((f) => !f.from || f.from === "老板说的").map((f) => [f.rel, f.value || ""]));
+      const phaseOf = (value) => Object.hasOwn(c.statusMap, value) ? c.statusMap[value] : toPhase(c.type, value);
+      const answerOf = (o) => Object.hasOwn(plan.sets || {}, o.name) ? plan.sets[o.name] : known.get(o.rel);
+      // 先收齐本人答案再处理文件，同一个叫法在本次及下次检查里都沿用答案。
+      // 只记唯一的明确状态词，不把历史、冲突行或整段口述当成一个叫法。
+      const answers = new Map();
+      for (const o of candidates) {
+        const said = answerOf(o);
+        if (!said) continue;
+        const phase = phaseOf(said);
+        if (!PHASES.includes(phase)) throw new Error(`${o.name} 的回答“${said}”不认识，请选${PHASES.join("、")}`);
+        const fm = head(o.text) || {};
+        const existing = fm[fieldKey(fm, c, "状态")];
+        const clue = bodyStatusClue(o.text, c);
+        const label = typeof existing === "string" && existing ? existing : !existing && !clue.conflict ? clue.value : "";
+        if (!label || PHASES.includes(label)) continue;
+        if (answers.has(label) && answers.get(label) !== phase) throw new Error(`${c.type}的“${label}”收到了两个不同阶段，请先确认统一算哪个阶段`);
+        answers.set(label, phase);
+      }
+      for (const [label, phase] of answers) c.statusMap[label] = phase;
+      c.unmapped = (c.unmapped || []).filter((label) => !PHASES.includes(phaseOf(label)));
       c.fills = candidates.map((o, i) => {
         const text = o.text;
         const fm = head(text) || {};
         const existing = fm[fieldKey(fm, c, "状态")];
-        const said = (plan.sets || {})[o.name] || known.get(o.rel);
+        const said = answerOf(o);
         let f;
         if (existing) f = { value: typeof existing === "string" ? existing : existing.length === 1 ? existing[0] : "", seen: [].concat(existing).join("；"), from: "开头字段" };
-        else if (said) f = { value: said, seen: said, from: "老板说的" };
+        else if (said) {
+          const clue = bodyStatusClue(text, c);
+          f = { value: !clue.conflict && clue.value && !PHASES.includes(clue.value) ? clue.value : said, seen: said, from: "老板说的" };
+        }
         else {
           const clue = bodyStatusClue(text, c);
-          if (clue.value && !clue.conflict) f = { value: clue.value, seen: `状态：${clue.value}`, from: "正文" };
+          if (clue.value && !clue.conflict) {
+            f = PHASES.includes(phaseOf(clue.value))
+              ? { value: clue.value, seen: `状态：${clue.value}`, from: "正文" }
+              : { value: "", label: clue.value, seen: `状态：${clue.value}`, from: "拿不准" };
+          }
           else if (clue.strict || clue.conflict) f = { value: "", seen: clue.seen || "当前小节没写唯一的状态", from: "拿不准" };
           else {
             // 以前无小节的口述资料仍可提议；只在升级预览里用，不带进日常读取。
             const found = i < 30 ? statusFromText(c.type, bodyOf(text).split(/^##\s/m)[0]) : null;
-            f = found ? { value: found.value, seen: found.seen, from: found.unsure ? "拿不准" : "正文" }
+            f = found ? { value: found.value, seen: found.seen, phase: found.phase, from: found.unsure ? "拿不准" : "正文" }
               : c.type === "产品" ? { value: "在卖", seen: "", from: "默认" } : { value: "", seen: "没写明确状态", from: "拿不准" };
           }
         }
@@ -580,9 +607,14 @@ export function finalize(draft) {
       });
       c.fillable = candidates.map((o) => o.rel);
       for (const f of c.fills) if (f.value && !PHASES.includes(f.value) && !c.statusMap[f.value] && toPhase(c.type, f.value)) c.statusMap[f.value] = toPhase(c.type, f.value);
-      for (const f of c.fills) if (f.value && !toPhase(c.type, f.value) && !c.statusMap[f.value]) { const g = statusFromText(c.type, f.value)?.phase || guessPhase(f.value); if (g) c.statusMap[f.value] = g; else if (!c.unmapped?.includes(f.value)) (c.unmapped ||= []).push(f.value); }
+      for (const f of c.fills) if (f.value && !toPhase(c.type, f.value) && !c.statusMap[f.value]) {
+        // 兼容旧单文件中已支持的明确口述；明确“状态：值”绝不走关键词猜测。
+        const g = f.phase || (f.from === "开头字段" ? guessPhase(f.value) : null);
+        if (g) c.statusMap[f.value] = g;
+      }
       for (const f of c.fills) if (f.from !== "老板说的" && f.value && !toPhase(c.type, f.value) && !PHASES.includes(c.statusMap[f.value])) {
-        f.from = "拿不准"; f.seen = `状态“${f.value}”还没归到标准阶段`; f.value = "";
+        f.from = "拿不准"; f.label = f.value; f.seen = `状态“${f.value}”还没归到标准阶段`; f.value = "";
+        if (Object.hasOwn(f.fields, c.statusField || DEFAULT_STATUS_FIELD)) f.fields[c.statusField || DEFAULT_STATUS_FIELD] = "";
       }
       const field = c.statusField || DEFAULT_STATUS_FIELD;
       items.push({ id: `补状态-${c.type}`, kind: "缺一块", type: c.type, field,
@@ -790,12 +822,13 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
     const called = [...SECTION_KEYS.filter((k) => s[k] && s[k] !== k).map((k) => (s[k] === DATED_HEADINGS ? "往来是一串带日期的小标题" : `“${k}”你叫“${s[k]}”`)), ...FIELD_KEYS.filter((k) => c.names.fields?.[k]?.length).map((k) => `“${k}”你写成 ${c.names.fields[k].join("、")}`)];
     const line = `${c.type}：在 ${c.folder}，${c.count} 个（${by || "空的"}）；${how}；${statusSay(c)}${called.length ? `；${called.join("，")}` : ""}`;
     if (c.state === "已登记" || (c.state === "对得上" && isDefaultClass(c))) same.push(line); else { renamed.push(line); renamedNames.push(c.type); }
-    if (c.unmapped?.length) decide.push(`${c.type}的状态里有这几个说法我归不了：${c.unmapped.join("、")}。各算${PHASES.join("、")}里的哪一个？`);
+    const unmapped = (c.unmapped || []).filter((label) => !c.fills?.some((f) => f.label === label));
+    if (unmapped.length) decide.push(`${c.type}的状态里有这几个说法我归不了：${unmapped.join("、")}。各算${PHASES.join("、")}里的哪一个？`);
     if (c.others?.length) decide.push(`${c.type}还散在别处：${c.others.map((o) => `${o.folder}（${o.count} 份，最近 ${o.latest} 改过）`).join("、")}。这些地方的取名方式不同，请确认算哪些事项、名称怎么取；可以原地登记多处，不用搬文件。`);
     const missing = SECTION_KEYS.filter((k) => !s[k]);
     if (c.state !== "已登记" && c.count && missing.length && !isDefaultClass(c)) optional.push(`${c.type}的文件里我没认出这几块：${missing.join("、")}。有的话告诉我小标题叫什么；没有就留空，工作台上这一块不显示`);
     for (const f of c.fills || []) {
-      if (!f.value || f.from === "拿不准") unsure.push({ type: c.type, name: f.name, rel: f.rel, seen: f.seen, source: f.source });
+      if (!f.value || f.from === "拿不准") unsure.push({ type: c.type, name: f.name, rel: f.rel, label: f.label, seen: f.seen, source: f.source });
       else if (f.value) read.push({ type: c.type, name: f.name, value: f.value, seen: f.seen, from: f.from, phase: c.statusMap[f.value] || toPhase(c.type, f.value), updated: f.updated, dateFrom: f.dateFrom, confirm: f.confirm, privacy: f.privacy, source: f.source });
     }
   }
@@ -855,7 +888,10 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
 
   // 要你定的：拿不准的状态 → 写登记（含地图、补状态）→ 建空文件夹和总目录
   const asks = [];
-  if (unsure.length) asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（${u.rel}，原文“${u.seen}”）`).join("；")}。算未开始、进行中还是已结束？${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
+  if (unsure.length) {
+    const labels = [...new Set(unsure.map((u) => u.label).filter(Boolean))];
+    asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（${u.rel}，原文“${u.seen}”）`).join("；")}。${labels.length ? `${labels.join("、")}各` : ""}算未开始、进行中还是已结束？这几份等你定了再写。${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
+  }
   asks.push(...decide);
   const writeParts = [
     plan.profileChanges ? `把上面认的写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : `新建一份 ${plan.profileTarget}`}` : null,

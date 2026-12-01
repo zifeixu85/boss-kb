@@ -42,8 +42,8 @@ test("对照表：表头和约定第 9 节一字不差；位置是七个名字",
   assert.deepEqual(POSITION_KEYS, ["关于我", "你是谁这一页", "助理", "报告", "原件", "收件箱", "往来记录（写不进原文件时放这）"]);
   assert.equal(DEFAULT_POSITIONS[LOG_KEY], "90-日志与报告/往来记录");
   assert.deepEqual(PHASES, ["未开始", "进行中", "已结束"], "本体只定三个大阶段");
-  assert.deepEqual(TYPE_LIBRARY.项目, { 还没开始: "未开始", 进行中: "进行中", 搁着: "已结束", 已结束: "已结束" }, "默认叫法各归一个阶段；搁着算已结束");
-  assert.deepEqual(TYPE_LIBRARY.客户, { 在谈: "未开始", 合作中: "进行中", 沉默: "进行中" }, "沉默只是很久没跟进，算进行中");
+  assert.deepEqual(TYPE_LIBRARY.项目, { 还没开始: "未开始", 进行中: "进行中", 方案中: "进行中", 合作中: "进行中", 在谈: "进行中", 搁着: "已结束", 已结束: "已结束" }, "默认叫法各归一个阶段；搁着算已结束");
+  assert.deepEqual(TYPE_LIBRARY.客户, { 在谈: "进行中", 方案中: "进行中", 合作中: "进行中", 沉默: "进行中" }, "沉默只是很久没跟进，算进行中");
   assert.equal(hasPhases("案例"), false, "案例没有生命周期，不套阶段");
 });
 
@@ -367,7 +367,7 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   const text = report(plan(FIX("自定义")), { full: true });
   const at = (x) => { const i = text.indexOf(x); assert.ok(i >= 0, x); return i; };
   assert.ok(text.startsWith("结论：不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。项目 4 件、客户 3 家我都认出来了"));
-  const order = [at("结论："), at("要你定的："), at("项目的状态里有这几个说法我归不了：on_ice"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
+  const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
   assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有。/, "结论里点名，不说“6 样”“1 样”");
@@ -948,7 +948,7 @@ test("状态三个阶段：老板用自己的叫法，登记了阶段就认；�
   assert.ok(readMapping(root).problems.some((x) => x.includes("右边要写三个阶段之一")));
 });
 
-test("状态三个阶段：常见叫法怎么归——潜在的、在谈的算未开始；搁着、暂停算进行中；取消、流失、做成了算已结束", () => {
+test("状态三个阶段：常见叫法怎么归——潜在的算未开始；在谈算进行中；搁着、暂停算已结束；取消、流失、做成了算已结束", () => {
   const root = kb({});
   // 升级检查每类只抽 12 份看叫法，这里正好 12 种
   const names = { 潜在: "未开始", 意向: "未开始", 报价中: "未开始", 待签约: "未开始", 进行中: null, 交付中: "进行中", 沉默: "进行中", 暂停: "已结束", waiting: "已结束", 已完成: "已结束", 取消: "已结束", 已流失: "已结束" };
@@ -1011,8 +1011,8 @@ test("以前写的登记（状态对照右边是“在谈、搁着、合作中�
   const m = readMapping(root);
   assert.deepEqual(m.problems, []);
   assert.deepEqual(m.classes[0].statusMap, { active: "进行中", waiting: "已结束", completed: "已结束" });
-  assert.deepEqual(m.classes[1].statusMap, { 成交交付: "进行中", 洽谈: "未开始", 流失: "进行中" }, "按现在的默认叫法换算（沉默算进行中）");
-  assert.deepEqual(listObjects(root, m.classes[1]).map((o) => o.status), ["未开始"]);
+  assert.deepEqual(m.classes[1].statusMap, { 成交交付: "进行中", 洽谈: "进行中", 流失: "进行中" }, "按现在的默认叫法换算（沉默算进行中）");
+  assert.deepEqual(listObjects(root, m.classes[1]).map((o) => o.status), ["进行中"]);
   const p = plan(root);
   assert.ok(report(p).includes("把上面认的写成登记"), "登记里还是旧写法：提议改写成阶段");
   apply(p, { map: false, backupRoot: backupRoot() });

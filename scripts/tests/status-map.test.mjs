@@ -32,9 +32,9 @@ test('旧登记体检只提醒并给出完整改写行；预览不改，确认�
   assert.deepEqual(checked.errors, []);
   const warning = checked.warnings.filter((w) => w.includes('旧的默认叫法'));
   assert.equal(warning.length, 1);
-  assert.match(warning[0], /\| 客户 \| 对象 \| 已确认 \|  \|  \| 阶段 \| 方案中=未开始；合作中=进行中；流失=进行中 \|/);
+  assert.match(warning[0], /\| 客户 \| 对象 \| 已确认 \|  \|  \| 阶段 \| 方案中=进行中；合作中=进行中；流失=进行中 \|/);
   const p = plan(root);
-  assert.match(report(p), /旧登记.*\n.*第 4 行[\s\S]*方案中=未开始/);
+  assert.match(report(p), /旧登记.*\n.*第 4 行[\s\S]*方案中=进行中/);
   assert.equal(readFileSync(join(root, '知识库档案.md'), 'utf8'), before);
   apply(p, { map: false, backupRoot: join(temp(t), '备份') });
   assert.equal(readFileSync(join(root, '对象/甲.md'), 'utf8'), object);
@@ -80,6 +80,6 @@ test('确认补字段时顺手规范状态对照，已有阶段值与正文原�
   assert.equal(head(after).阶段, '方案中');
   assert.equal(head(after).类型, '客户');
   assert.equal(after.split('---')[2], original.split('---')[2]);
-  assert.deepEqual(readMapping(root).classes[0].statusMap, {方案中:'未开始',流失:'已结束'});
+  assert.deepEqual(readMapping(root).classes[0].statusMap, {方案中:'进行中',流失:'已结束'});
   assert.deepEqual(readMapping(root).warnings, []);
 });

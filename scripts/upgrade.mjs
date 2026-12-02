@@ -412,7 +412,10 @@ export function scan(rootIn) {
   {
     const cur = mapping.positions["助理"];
     if (cur.from === "登记") positions.push({ key: "助理", path: cur.path, state: exists(cur.path) ? "已登记" : "登记的找不到了" });
-    else {
+    else if (handbookFormat(resolveRegistration(root).text) && !projectTeam) {
+      // 手册库仅预留这个目录，花名册和位置登记由 boss-team 建。
+      positions.push({ key: "助理", path: cur.path, state: "没有" });
+    } else {
       const own = `${me.path}/助理`;
       const g = projectTeam ? "助理" : exists(own) ? own : (me.state !== "没有" && findDir(ASSISTANT_HINT, me.path)) || findDir(/^(助理|assistants?)$/i);
       positions.push(g ? { key: "助理", path: g, state: g === cur.path ? "对得上" : "叫法不一样" } : { key: "助理", path: own, state: "没有" });

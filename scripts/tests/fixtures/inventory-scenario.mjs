@@ -15,7 +15,7 @@ const groups = [
   ['待判断', 10, ['随手记', '备忘']],
 ];
 export const metadata = groups.flatMap(([category, count, titles]) => Array.from({ length: count }, (_, i) => ({
-  category, title: `${titles[i % titles.length]}-${String(i + 1).padStart(2, '0')}`,
+  category, title: `${category === '会议' ? `2026-11-${String(i + 5).padStart(2, '0')} ` : ''}${titles[i % titles.length]}-${String(i + 1).padStart(2, '0')}`,
 }))).map((r, i) => ({ ...r, token: `fake${String(i).padStart(3, '0')}` }));
 
 export function scenario() {
@@ -46,7 +46,7 @@ export const reviewedSelection = {
   项目: ['fake032', 'fake033', 'fake034', 'fake035', 'fake036', 'fake037', 'fake038', 'fake039', 'fake040', 'fake041', 'fake042', 'fake043'],
   客户: ['fake092', 'fake093', 'fake094', 'fake095', 'fake096', 'fake097', 'fake098', 'fake099', 'fake100', 'fake101'],
   团队: ['fake132', 'fake133', 'fake134', 'fake135'],
-  会议: ['fake156', 'fake157', 'fake158', 'fake159'],
+  会议: ['fake156', 'fake157', 'fake158', 'fake159', 'fake160'],
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(scenario(), null, 2));

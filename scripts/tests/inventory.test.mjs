@@ -12,7 +12,7 @@ const page = (items, extra = {}) => ({ source: '假账号', entry: 'owned', kind
 const doc = (token, extra = {}) => ({ token, type: 'docx', title: '同名资料', url: `https://example.feishu.cn/docx/${token}`, ...extra });
 const merge = (pages, previous) => mergeInventory({ pages }, previous);
 
-test('360 份假资料：24 页 480 条观察，跨入口去重 120 条，清单不截成 40', () => {
+test('360 份假资料：24 页 480 条观察，跨入口去重 120 条，清单不按正文上限截断', () => {
   const result = mergeInventory(scenario());
   assert.deepEqual(result.stats, { listed: 480, unique: 360, duplicates: 120, unidentifiable: 0, previousNotSeen: 0 });
   assert.equal(result.gaps.length, 0);
@@ -21,17 +21,24 @@ test('360 份假资料：24 页 480 条观察，跨入口去重 120 条，清单
   assert.equal(result.documents[0].owner, 'ou_fake_owner');
 });
 
-test('人工可复核选读样例：五类背景加会议共 40，余 320，敏感 40 全不选', () => {
+test('虚构首轮计划满足四类覆盖和近 30 天会议要求，去重 41 份，余 319', () => {
   const chosen = Object.values(reviewedSelection).flat();
-  assert.equal(new Set(chosen).size, 40);
-  assert.equal(metadata.length - chosen.length, 320);
+  assert.equal(new Set(chosen).size, chosen.length);
+  assert.ok(chosen.length >= 20 && chosen.length <= 60);
+  assert.equal(metadata.length - chosen.length, 319);
   assert.equal(metadata.filter(r => r.category === '私密').length, 40);
   assert.ok(chosen.every(id => metadata.some(r => r.token === id)));
   assert.ok(metadata.filter(r => chosen.includes(r.token)).every(r => !['私密', '转载', '模板', '旧版', '待判断'].includes(r.category)));
   assert.ok(chosen.includes('fake000'), '较旧本人介绍不因日期被机械删除');
   assert.ok(chosen.includes('fake008'), '自营课程不是他人大课');
   assert.ok(chosen.includes('fake009'), '实际在用报价说明不是空模板');
-  assert.deepEqual(Object.fromEntries(Object.entries(reviewedSelection).map(([k, v]) => [k, v.length])), { 关于我: 4, 生意: 6, 项目: 12, 客户: 10, 团队: 4, 会议: 4 });
+  const selected = metadata.filter(row => chosen.includes(row.token));
+  for (const categories of [['关于我', '生意'], ['项目'], ['客户'], ['团队']]) {
+    assert.ok(selected.filter(row => categories.includes(row.category)).length >= 3, categories.join('/'));
+  }
+  // Each fictional meeting has a distinct meeting date in its title.
+  const meetingDates = selected.filter(row => row.category === '会议').map(row => row.title.slice(0, 10));
+  assert.ok(new Set(meetingDates.filter(date => date >= '2026-11-04' && date <= '2026-12-03')).size >= 5);
 });
 
 test('同名不合并；追踪 query/锚点不造成同一飞书文档重复；账号隔离', () => {
@@ -155,9 +162,33 @@ test('说明保留确认前零知识库写入、可选读不等回复、已读�
   for (const file of ['SKILL.md', 'references/梳理已有资料.md', 'references/梳理已有资料-提示词版.md']) {
     const text = read(file);
     assert.doesNotMatch(text, /默认.*五到十份|默认.*5—10份/);
-    assert.match(text, /40/);
     assert.match(text, /不等.*回复|不等.*回话/);
   }
   assert.match(read('references/单个资料源怎么接.md'), /minutes \+detail --transcript.*落文件/);
   assert.match(read('references/梳理已有资料.md'), /旧盘点不等于已读/);
+});
+
+test('首轮入口、独立提示词和登记生成器遵守同一组下限、上限与续读约定', () => {
+  const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  for (const path of ['SKILL.md', 'agents/openai.yaml', 'references/梳理已有资料.md',
+    'references/梳理已有资料-提示词版.md', 'references/我的知识库-提示词版.md',
+    'references/单个资料源怎么接.md', 'references/结构与规矩.md', 'scripts/mine-skill.mjs']) {
+    const text = read(path);
+    for (const rule of [/四类各至少 3 份/, /近 30 天至少 5 场/, /合计至少 20 份/,
+      /首轮(?:最多(?:接触)?|上限) 60 份/, /约 10 份/, /不足/, /缺口/, /再读一批/]) {
+      assert.match(text, rule, `${path}: ${rule}`);
+    }
+    assert.doesNotMatch(text, /(?:首轮最多|上限|计入) 40|够建最小库就提前停/, path);
+  }
+  for (const path of ['references/模板.md', 'scripts/init-new.mjs', 'references/梳理已有资料.md',
+    'references/梳理已有资料-提示词版.md', 'references/结构与规矩.md']) {
+    assert.match(read(path), /列到 N 份、读了 R 份[^\n]*上限 60 份/, path);
+  }
+  const plan = read('references/梳理已有资料.md');
+  assert.match(plan, /最多 5 份、每份开头约 800 字以内，计入 60 份/);
+  assert.match(plan, /相关候选不足 20 份则全读/);
+  const guide = read('references/单个资料源怎么接.md');
+  for (const command of ['wiki +node-get', 'docs +fetch', 'sheets +cells-get', 'base +record-list', '/artifacts']) {
+    assert.ok(guide.includes(command), command);
+  }
 });

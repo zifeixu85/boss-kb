@@ -16,7 +16,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS, UPGRADED_SECTION, UPGRADED_HEAD,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
-  readMapping, hasProjectTeam, listObjects, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, OLD_PROFILE, OLD_CLASS,
+  readMapping, hasProjectTeam, listObjects, handbookFormat, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, OLD_PROFILE, OLD_CLASS,
 } from "./mapping.mjs";
 import { STATUS_KEYS, FIELD_SYNONYM, bodyStatusClue, bodyOf, missingFields, fieldKey, objectFieldPlan, insertFields } from "./upgrade-fields.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
@@ -564,7 +564,7 @@ export function finalize(draft) {
     if (exists(p.path) && ["没有", "登记的找不到了"].includes(p.state)) p.state = "对得上";
     if (NOT_OURS.has(p.key)) continue;
     const what = p.key === "报告" ? "，里面分日报、周报两个位置，各放一份三行的说明" : "，里面放一份三行的说明";
-    if (p.state === "登记的找不到了") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：档案里登记在 ${p.path}，现在找不到了。搬到别处了就告诉我新位置；不说就在原位置重新建${what}`, mkdir: p.path, why: "档案里原来就登记在这" });
+    if (p.state === "登记的找不到了") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：AGENTS.md 里的登记写的是 ${p.path}，现在找不到了。搬到别处了就告诉我新位置；不说就在原位置重新建${what}`, mkdir: p.path, why: "原登记位置" });
     else if (p.state === "没有") items.push({ id: `建-${p.key}`, kind: "没有", say: `${p.key}：没找到。它是${POS_PAGE[p.key]}。我建一个文件夹 ${p.path}${what}`, mkdir: p.path, why: p.why });
   }
   for (const c of plan.classes) {
@@ -745,13 +745,13 @@ export function upsertSections(original, secs) {
     if (!sec) { toAdd.push([title, bodyText]); continue; }
     const first = lines.findIndex((l, i) => i > sec.start && i < sec.end && l.trim().startsWith("|"));
     if (first < 0) {
-      if (lines.slice(sec.start + 1, sec.end).some((l) => l.trim())) throw new Error(`档案里已经有一节叫“${title}”，里面不是登记的那张表。为了不盖掉它，这次不改：问老板这一节是做什么的，改个名字或挪开以后再来。`);
+      if (lines.slice(sec.start + 1, sec.end).some((l) => l.trim())) throw new Error(`登记中已经有一节叫“${title}”，里面不是登记的那张表。为了不盖掉它，这次不改：问老板这一节是做什么的，改个名字或挪开以后再来。`);
       lines = [...lines.slice(0, sec.start + 1), "", ...bodyText.split("\n"), "", ...lines.slice(sec.end)];
       continue;
     }
     const want = SECTION_HEADS[title] || NAMES_HEAD;
     const got = rowCells(lines[first]);
-    if (want.some((h, i) => got[i] !== h)) throw new Error(`档案里“${title}”这一节的表头是“${got.join(" | ")}”，不是登记用的“${want.join(" | ")}”。为了不盖掉它，这次不改：问老板这张表是做什么的。`);
+    if (want.some((h, i) => got[i] !== h)) throw new Error(`登记中“${title}”这一节的表头是“${got.join(" | ")}”，不是登记用的“${want.join(" | ")}”。为了不盖掉它，这次不改：问老板这张表是做什么的。`);
     let last = first;
     while (last + 1 < sec.end && lines[last + 1].trim().startsWith("|")) last += 1;
     // A workbench module can register its own locations alongside the standard seven.
@@ -763,7 +763,7 @@ export function upsertSections(original, secs) {
   return bom + (eol === "\n" ? out : out.replace(/\n/g, eol));
 }
 
-const NEW_PROFILE = (d) => `# 知识库登记\n\n这份知识库的登记：各样东西在哪、每类怎么认。${d} 由老板知识库的升级检查写下；原有的文件夹和文件没有改名、没有搬动。AI 和工作台都按这份来读。\n`;
+const NEW_PROFILE = (d) => `这份知识库的登记：各样东西在哪、每类怎么认。${d} 由老板知识库的升级检查写下；原有的文件夹和文件没有改名、没有搬动。AI 和工作台都按这份来读。\n`;
 
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
@@ -810,7 +810,7 @@ export function agentsBlock(plan, accept = new Set()) {
   const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
   if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意补的开头字段，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
-  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里），标“待确认”，不用问。`);
+  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进${(plan.handbook ?? (plan.root && handbookFormat(resolveRegistration(plan.root).text))) ? "事项文件夹的“产出”目录" : "那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里）"}，标“待确认”，不用问。`);
   lines.push("- 状态以后以开头字段为准。AI 更新状态时改开头字段和更新日期；正文旧的状态行保留，可顺手改成一致，读取不依赖它。补字段不代表整份内容已确认。");
   lines.push(MAP_END);
   return lines.join("\n");
@@ -940,9 +940,9 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   if (plan.legacy.length) asks.push(`把 ${plan.legacy.join("、")} 的登记并进 AGENTS.md？确认后把单独的原文件移到本次升级备份。${plan.registrationLinks?.length ? "同时更新 " + plan.registrationLinks.join("、") + " 里的登记链接。" : ""}`);
   asks.push(...decide);
   const writeParts = [
-    plan.profileChanges ? `把上面认的写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : `新建一份 ${plan.profileTarget}`}` : null,
+    plan.profileChanges ? `把上面认的写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : plan.hasAgents ? "在你的 AGENTS.md 里加一段登记" : `新建一份 ${plan.profileTarget}`}` : null,
     !map || allSet ? null : plan.hasBlock ? "把 AGENTS.md 里“我的资料在哪”那一段换成新的" : plan.hasAgents ? "在你的 AGENTS.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）" : "新建一份 AGENTS.md，说明各样东西在哪（全文在最后）",
-    fillItems.length ? "把缺的类型、名称、状态、更新、确认、隐私六项补到文件开头，来源有原件才补，没有原件就不补这一行，已有来源沿用；在档案里记下补过字段的原有文件，不把整份内容抬成已确认。拿不准的整份先不写。写前备份，正文一个字不动；以后以开头字段为准，AI 改状态就改开头，正文旧状态行可顺手改成一致，读取不依赖它" : null,
+    fillItems.length ? "把缺的类型、名称、状态、更新、确认、隐私六项补到文件开头，来源有原件才补，没有原件就不补这一行，已有来源沿用；在 AGENTS.md 里的登记中记下补过字段的原有文件，不把整份内容抬成已确认。拿不准的整份先不写。写前备份，正文一个字不动；以后以开头字段为准，AI 改状态就改开头，正文旧状态行可顺手改成一致，读取不依赖它" : null,
   ].filter(Boolean);
   const nums = ["①", "②", "③"];
   if (writeParts.length) asks.push(`同意我${writeParts.length > 1 ? `做这 ${writeParts.length} 件事吗：${writeParts.map((x, i) => `${nums[i]} ${x}`).join("；")}` : `${writeParts[0]}吗`}？${map ? "暂缓合并就保留现状。" : "这次只写登记，保留原有地图。"}`);

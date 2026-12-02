@@ -18,12 +18,12 @@ const oldText = '# 虚构的示例库\n\n## 报告\n| 报告 | 开关 |\n|---|--
 
 test('新建库通过登记读取位置、对象、状态对照和报告，Claude 导入同一入口', t => {
   const root = temp(t)
-  runInitNew(root, { focus: '学员|11-学员|在读=进行中' })
+  runInitNew(root, { focus: '学员|学员|在读=进行中' })
   const source = resolveRegistration(root)
   assert.equal(source.path, 'AGENTS.md')
   assert.equal(existsSync(join(root, ROOT_PROFILE)), false)
   const mapping = readMapping(root)
-  assert.equal(mapping.positions.关于我.path, '01-关于我')
+  assert.equal(mapping.positions.关于我.path, '全局')
   assert.equal(mapping.classes.find(c => c.type === '学员').statusMap.在读, '进行中')
   assert.ok(sectionTable(source.text, '报告').rows.some(r => r[0] === '周报' && r[1] === '开'))
   assert.equal(readFileSync(join(root, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n')

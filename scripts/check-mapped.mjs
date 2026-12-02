@@ -3,7 +3,7 @@
 import { resolveRegistration } from "./registration.mjs";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";
+import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, handbookFormat, isNewSkeleton } from "./mapping.mjs";
 import { walk, hasSecret } from "./check-rules.mjs";
 import { resolveLayout, rel as relOf, read, inFolder, isSensitivePath } from "./lib.mjs";
 
@@ -22,6 +22,7 @@ export function isMappedKb(root, agentsText, markRe) {
 }
 
 export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}) {
+  const manual = handbookFormat(resolveRegistration(root).text);
   const errors = [];
   const warnings = [];
   const m = readMapping(root);
@@ -30,6 +31,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
   for (const key of POSITION_KEYS) {
     const p = m.positions[key];
     if (p.from !== "登记" || key === LOG_KEY || key === "原件") continue; // 往来记录、原件用到时再建（约定 11.1）
+    if (manual && key === "你是谁这一页") continue; // 招第一位助理时才创建共用摘要
     if (existsSync(join(root, p.path))) continue;
     // 助理、“你是谁这一页”不归知识库这边管：登记了但现在没有，只提醒
     (["你是谁这一页", "助理"].includes(key) ? warnings : errors).push(`“位置”表里登记的${key}（${p.path}）现在没有：搬走了就改登记，说“检查一下我的知识库”`);
@@ -45,7 +47,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
     types[c.type] = objects.length;
     notes += objects.length;
     // 老板自己的放法却一个也认不到，多半是放法变了；默认写法的空文件夹只是还没建，不提醒
-    if (!objects.length && c.custom) warnings.push(`${c.type}（${c.folder}）里按登记的认法一个也没找到：文件放法变了就重新检查一次`);
+    if (!objects.length && c.custom && !manual) warnings.push(`${c.type}（${c.folder}）里按登记的认法一个也没找到：文件放法变了就重新检查一次`);
     const unsorted = [...new Set(objects.filter((o) => o.status === UNSORTED).map((o) => o.raw))];
     if (unsorted.length) warnings.push(`${c.type}有 ${objects.filter((o) => o.status === UNSORTED).length} 个的状态对不上（${unsorted.join("、")}），工作台上归在“未归类”：在登记的状态对照里补上它算哪个阶段（未开始、进行中、已结束）`);
     const none = objects.filter((o) => o.status === NO_STATUS).length;
@@ -57,7 +59,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
       const parts = readObjectSections(root, o.rel, c);
       for (const [key, name] of external) if (!parts[key].found) warnings.push(`${o.rel} 的${key}登记为同目录 ${name}，现在没有或不能读`);
     }
-    if (c.custom) continue; // 老板自己的写法：不查文件开头
+    if (c.custom && !manual) continue; // 老板自己的写法：不查文件开头
     for (const o of objects) {
       const fm = head(readHead(join(root, o.rel)));
       // 开头没写“类型”的，是老板原有的文件（只是刚好放在默认位置）：不提示写法要改
@@ -98,13 +100,13 @@ function conclude(root, m, types, files, agentsText, errors) {
   const inDir = (dir) => files.filter((f) => f.startsWith(`${dir}/`) && !/(^|\/)README(-知识库)?\.md$/i.test(f));
   const about = m.positions.关于我.path;
   const need = [];
-  if (!inDir(about).length && !(existsSync(join(root, about)) && statSync(join(root, about)).isFile())) need.push("“关于我”里还没有东西（基本情况）");
-  if (!filled("类型画像")) need.push("档案里的“类型画像”还没写");
-  if (!filled("老板最关心")) need.push("档案里的“老板最关心”还没写");
+  if (handbookFormat(profile) ? !readHead(join(root, about, "关于我.md")).split("\n").some(l => l.trim() && !l.startsWith("#")) : !inDir(about).length && !(existsSync(join(root, about)) && statSync(join(root, about)).isFile())) need.push("“关于我”里还没有东西（基本情况）");
+  if (!filled("类型画像")) need.push("AGENTS.md 里的登记中，“类型画像”还没写");
+  if (!filled("老板最关心")) need.push("AGENTS.md 里的登记中，“老板最关心”还没写");
   if (!Object.values(types).some((n) => n > 0)) { const ts = m.classes.map((c) => c.type); need.push(`还没有一个${ts.length > 1 ? `${ts.slice(0, -1).join("、")}或${ts[ts.length - 1]}` : ts[0] || "项目或客户"}`); }
   const more = [];
   if (m.classes.some((c) => c.type === "产品") && !types.产品) more.push("至少 1 个产品");
-  if (!inDir("05-方法与资料").length) more.push("至少 1 份方法或判断");
+  if (!inDir(handbookFormat(profile) ? "规范" : "05-方法与资料").length) more.push("至少 1 份方法或判断");
   if (![...inDir(`${m.positions.原件.path}/采访记录`), ...inDir(`${m.positions.原件.path}/梳理记录`)].some((f) => read(join(root, f)).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith(">") && !l.startsWith("#")).length > 0)) more.push("梳理或采访记录里还没有你的原话");
   if (/(?<!\]\()<(?![a-zA-Z/!])[^<>\n]{1,30}>/.test((agentsText || "").replace(/`[^`\n]*`/g, ""))) more.push("AGENTS.md 里还有没填的尖括号");
   if (errors.length) return `还没建好：有 ${errors.length} 处要先改。`;

@@ -1,4 +1,5 @@
 // 老板知识库脚本共用的常量和小工具。只用 Node 自带模块。
+import { handbookFormat, sectionTable } from "./mapping.mjs";
 import { resolveRegistration } from "./registration.mjs";
 import { readFileSync, existsSync, statSync, lstatSync, readdirSync, realpathSync, openSync, readSync, closeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -373,7 +374,7 @@ export function resolveLayout(root) {
   let profile = null;
   if (source.path) {
     const text = source.text;
-    profile = { path: join(root, source.path), text, fm: parseFrontmatter(text) || {} };
+    profile = { path: join(root, source.path), text, fm: handbookFormat(text) ? Object.fromEntries(sectionTable(text, "建库信息").rows) : parseFrontmatter(text) || {} };
     if (typeof profile.fm["结构"] === "string") structure = profile.fm["结构"];
     for (const r of tableRows(text, "实际位置") || []) {
       const layer = stripPath(r[0] || "");

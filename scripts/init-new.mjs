@@ -1,13 +1,8 @@
-// 搭老板知识库的新骨架（2026-11-26 起新建的库默认用它）：
-//   00-收件箱、01-关于我、02-项目、03-生意、05-方法与资料、10-客户、90-日志与报告、99-原始材料，
-//   根目录建 README.md、AGENTS.md（含登记）、CLAUDE.md 和 index.md。
-// 和旧骨架（init.mjs 的九层）的差别：不带“老板知识库 v2”标记，按根目录 AGENTS.md 的登记认；不设 01-AI协作 这一层
-// （登记在 AGENTS.md，协作偏好放 01-关于我）；各样东西在哪、项目和客户怎么认，建库时就登记好（对照表，见 mapping.mjs）；
-// 助理不在这里建。只补缺的，不覆盖已有文件。
+// 默认按航海手册建库。编号版仅用于已有 /3 或 --numbered。
 import { putRegistration, resolveRegistration } from "./registration.mjs";
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
-import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
+import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, handbookFormat, HANDBOOK_FORMAT, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
 import { profileSections, agentsBlock, emptyReadme, rootReadme } from "./upgrade.mjs";
 import { REPORT_PARTS, reportPartReadme } from "./upgrade-places.mjs";
 import { today, realInside, KB_MARK, readRuleText, writeTextAtomic } from "./access-lib.mjs";
@@ -39,11 +34,12 @@ export const HOWS = { 梳理: "梳理进行中", 采访: "快速版进行中", �
  * 项目固定在 02-项目，不写也有；客户默认 10-客户，产品默认 03-生意/产品与服务；别的类型库里的和自定义的一类，
  * 文件夹默认 11-<类型>、12-<类型>……按写的先后排。自定义的一类（类型库里没有的）一定要写状态对照：三个阶段之一。
  */
-export function parseFocus(raw) {
+export function parseFocus(raw, numbered = false) {
   if (raw === undefined || raw === null) return null;
   const items = (Array.isArray(raw) ? raw : String(raw).split(/[,，]/)).map((x) => String(x).trim()).filter(Boolean);
   if (!items.length) throw new Error("--focus 后面没写类型（比如 --focus \"客户,产品\"）");
-  const out = [{ type: "项目", folder: "02-项目", statusMap: {} }];
+  const folders = numbered ? DEFAULT_FOLDER : { 项目: "工作", 客户: "客户", 产品: "产品" };
+  const out = [{ type: "项目", folder: folders.项目, statusMap: {} }];
   let next = 11;
   for (const item of items) {
     const [type, rawFolder = "", rawMap = ""] = item.split("|").map((x) => x.trim());
@@ -57,11 +53,21 @@ export function parseFocus(raw) {
     }
     if (isCustomType(type) && !Object.keys(map).length) throw new Error(`--focus：“${type}”是你自己的一类（类型库里没有），要写它有哪几种状态、各算哪个阶段，比如 ${type}|11-${type}|报名=未开始；在读=进行中；结业=已结束`);
     if (type === "项目") {
-      if (rawFolder && cleanPath(rawFolder) !== "02-项目") throw new Error("--focus：项目固定放在 02-项目");
+      if (rawFolder && cleanPath(rawFolder) !== folders.项目) throw new Error(`--focus：项目固定放在 ${folders.项目}`);
       out[0].statusMap = map;
       continue;
     }
     if (out.some((c) => c.type === type)) throw new Error(`--focus：“${type}”写了两次`);
+    if (!numbered) {
+      const folder = rawFolder || folders[type] || type;
+      if (!safeRel(folder) || /[\\/:*?"<>|\x00-\x1f]/.test(folder) || /^\d+-/.test(folder) ||
+          ["全局", "工作", "规范", "data", "工作台", "AGENTS.md", "CLAUDE.md", "README.md", "index.md"].includes(folder) ||
+          out.some(c => c.folder === folder) || (type === "客户" && folder !== "客户")) {
+        throw new Error(`--focus：“${type}”的目录 ${folder} 不能用。请用未占用的无编号目录名，客户放在 客户。`);
+      }
+      out.push({ type, folder, statusMap: map });
+      continue;
+    }
     let folder = cleanPath(rawFolder) || DEFAULT_FOLDER[type] || "";
     if (!folder) { while (out.some((c) => c.folder.startsWith(`${next}-`))) next += 1; folder = `${next}-${type}`; next += 1; }
     if (!safeRel(folder) || FIXED_LAYERS.some((l) => l.id === folder) || out.some((c) => c.folder === folder)) throw new Error(`--focus：“${type}”的文件夹 ${folder} 不能用：要写知识库里面、还没被别的层占的文件夹（多出来的一类从 11- 起编号）`);
@@ -71,7 +77,7 @@ export function parseFocus(raw) {
   return out;
 }
 
-const classLayer = (c) => ({ id: c.folder, what: `${c.type}，一个一份文件（东西多的用一个文件夹）`, when: `看、跟进${c.type}时` });
+const classLayer = (c) => ({ id: c.folder, what: `${c.type}，每个对象有独立的记录`, when: `看、跟进${c.type}时` });
 /** 这次要建的几层：固定的几层，客户（管客户才建），再加多出来的几类（11- 起） */
 function layersOf(classes, reportDir = "90-日志与报告") {
   const extra = classes.filter((c) => /^1\d-[^/]+$/.test(c.folder) && c.folder !== "10-客户").map(classLayer);
@@ -113,9 +119,18 @@ function statusHint(classes) {
   return parts.length ? `默认叫法——${parts.join("；")}。` : "";
 }
 
-function profileText({ date, name, shop, how, classes, plan }) {
+function profileText({ date, name, shop, how, classes, plan, manual }) {
   const secs = profileSections(plan);
-  return `---
+  const info = manual ? `## 建库信息
+
+| 项目 | 内容 |
+|---|---|
+| 格式 | ${HANDBOOK_FORMAT} |
+| 建库方式 | ${HOWS[how]} |
+| 更新 | ${date} |
+| 确认 | 已确认 |
+| 隐私 | 内部 |
+| 来源 | 老板知识库 Skill 建骨架 |` : `---
 类型: 知识库登记
 格式: ${NEW_FORMAT}
 建库方式: ${HOWS[how]}
@@ -124,9 +139,8 @@ function profileText({ date, name, shop, how, classes, plan }) {
 隐私: 内部
 来源:
   - 老板知识库 Skill 建骨架
----
-
-# 登记内容
+---`;
+  return `${info}
 
 ${name || "<称呼>"}${shop ? `（${shop}）` : ""}的知识库，${date} 建。这份是登记：各样东西在哪、每类怎么认、建到哪一步了。AI 和工作台都按这份来读。
 
@@ -145,6 +159,8 @@ ${secs["位置"]}
 ${secs["我关注的"]}
 
 状态怎么写：用你自己的叫法就行，只要说得清它算哪个阶段（${PHASES.join("、")}）。${statusHint(classes)}想用别的叫法，在上面那张表的“状态对照”里写“我的叫法=阶段”，多个用分号隔开。
+
+${Object.entries(secs).filter(([key]) => key.startsWith("叫法：")).map(([key, table]) => `## ${key}\n\n${table}\n`).join("\n")}
 
 ## 候选类型
 
@@ -206,7 +222,7 @@ ${rows}
 - 收件箱只放两种：拿不准放哪的；AI 自己整理出来、还没人确认的。
 - 只新增和追加，不覆盖、不移动、不改名、不删除我的文件。
 - ${classes.map((c) => c.type).join("、")}一个一份文件：开头写类型、名称、状态、更新、确认、隐私、来源；正文四节：现在、下一步、往来记录、来源。
-- 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；新的叫法登记进 \`AGENTS.md\` 里的登记 的“状态对照”。
+- 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；在 \`AGENTS.md\` 里的登记中补上新叫法的“状态对照”。
 - AI 记的都标“待确认”、写明来源。跟我说话不提工具和流程的名字。
 - 指到别的文件写双链：\`[[从最外层写起的路径，不带 .md]]\`。
 
@@ -232,6 +248,17 @@ const readmeText = (layer, classes = []) => {
   if (c) return `# ${layer.id}\n${c.type}放这里，一个一份文件；你自己放，或跟 AI 聊完让它整理进来。\n对应工作台“我关注的”里的${c.type}。\n`;
   return emptyReadme(LAYER_README[layer.id]) || `# ${layer.id}\n${layer.what}。\n${layer.when}读；工作台不出单独的页面。\n`;
 };
+
+function handbookRules({ name, plan }) {
+  const original = plan.positions.find(p => p.key === "原件").path;
+  return `# ${name || "我"}的知识库
+
+从 README.md 进入，按本页登记找到当前事项和原件。工作按领域分，一件事一个文件夹。财务与资产、个人与家庭、知识与研究按实际需要建。
+事项和客户的 README.md 开头写类型、名称、状态、更新、确认、隐私、来源；正文写为什么做、当前情况、下一步、资料与成果入口。已发生的变化追加到动态.md，资料放资料/，方案、报价、稿子放产出/，草稿标待确认，不用问。
+我说“帮我记住”时先列出内容与位置，我说“确认”再写。偏好记进所叫助理的 MEMORY.md，没有助理时记进全局/协作偏好.md。状态叫法写在 AGENTS.md 里的登记中。
+${original} 只增不改。回答注明来源，待确认的单列。私密信息只供本人使用；密码、密钥和验证码不入库。已有文件不移动、不改名。
+`;
+}
 
 const indexText = ({ name, classes, layers }) => `# 总目录
 
@@ -263,10 +290,11 @@ export function isOldSkeleton(root) {
 
 function refuse(root) {
   if (isOldSkeleton(root)) return "这个文件夹已经是按以前的九层骨架建的知识库：接着用就行；要接工作台，说“检查一下我的知识库”。";
-  if (resolveRegistration(root).path && !isNewSkeleton(root)) return `这个文件夹里已经有知识库登记，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
+  if (resolveRegistration(root).path && !isNewSkeleton(root)) return `这个文件夹里已经有知识库登记，不是新骨架写的：不在这里建。已有库继续按登记使用。`;
   return null;
 }
 
+const isRealDir = p => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 const lexists = (p) => { try { lstatSync(p); return true; } catch { return false; } };
 /** 写之前查一遍：每个位置都在知识库里面（顺着链接也不出去）；该是文件夹的不是文件、不是链接。有一处不对就整体不做，不留建了一半的骨架 */
 function preflight(root, actions) {
@@ -288,12 +316,42 @@ export function planInitNew(rootArg, opts = {}) {
   const date = opts.date || today();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date 要写成 2026-10-27（现在是 ${date}）`);
   const how = opts.how || "梳理";
-  if (!HOWS[how]) throw new Error(`--how 只能写 ${Object.keys(HOWS).join("、")}（现在是 ${how}）`);
-  const classes = parseFocus(opts.focus) || defaultClasses();
+  if (!Object.hasOwn(HOWS, how)) throw new Error(`--how 只能写 ${Object.keys(HOWS).join("、")}（现在是 ${how}）`);
+  const source = resolveRegistration(root);
+  if (source.warnings.some(w => /标记不完整|登记为空/.test(w))) throw new Error(source.warnings.join("；"));
+  const manual = source.path ? handbookFormat(source.text) : !opts.numbered;
+  const prior = source.path ? readMapping(root) : null;
+  if (prior?.problems.length) throw new Error(prior.problems.join("；"));
+  const classes = prior?.classes ?? parseFocus(opts.focus, !manual) ?? (manual ? [{ type: "项目", folder: "工作", statusMap: {} }] : defaultClasses());
   const plan = newPlan(root, classes);
-  const layers = layersOf(classes, plan.positions.find(p => p.key === "报告").path);
-  const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes, plan, layers };
-  const subDirs = [...(classes.some((c) => c.type === "产品") ? [classes.find((c) => c.type === "产品").folder] : []), ...(how === "采访" ? ["99-原始材料/采访记录"] : [])];
+  plan.handbook = manual;
+  if (manual) {
+    const global = "全局";
+    const places = { 关于我: global, 你是谁这一页: global + "/USER.md", 助理: global + "/助理",
+      报告: global + "/报告", 原件: "data/原始资料", 收件箱: global + "/收件箱", [LOG_KEY]: global + "/往来记录" };
+    for (const p of plan.positions) {
+      const prev = prior?.positions[p.key];
+      if (prev?.from === "登记") p.path = prev.path;
+      else if (!(hasProjectTeam(root) && ["助理", "报告"].includes(p.key))) p.path = places[p.key];
+      if (p.key === "你是谁这一页" || p.key === "助理") {
+        p.state = prev?.from === "登记" || (p.key === "助理" && hasProjectTeam(root)) ? "已登记" : "没有";
+      } else p.state = "对得上";
+    }
+    for (const c of plan.classes) {
+      c.patterns = [c.type === "项目" ? "*/*/README.md" : "*/README.md"];
+      c.names = { sections: { 现在: "当前情况", 下一步: "下一步", 往来记录: "动态.md", 来源: "资料与成果入口" }, fields: {}, writable: true };
+    }
+  }
+  const at = key => plan.positions.find(p => p.key === key).path;
+  const layers = manual ? [
+    { id: "工作", what: "按领域列出在办事项", when: "推进一件事时" },
+    { id: "规范", what: "本人确认的工作标准和规则", when: "做同类工作前" },
+    ...classes.filter(c => c.folder !== "工作").map(classLayer)
+  ] : layersOf(classes, at("报告"));
+  const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes, plan, layers, manual };
+  const subDirs = manual ? [at("关于我"), at("助理"), at("报告"), at("收件箱"), at("原件")] :
+    classes.filter(c => c.type === "产品").map(c => c.folder);
+  if (how === "采访") subDirs.push(at("原件") + "/采访记录");
   const actions = [];
   const notes = [];
   const file = (path, content) => actions.push(lexists(join(root, path)) ? { kind: "skip", path } : { kind: "write", path, content });
@@ -302,37 +360,41 @@ export function planInitNew(rootArg, opts = {}) {
     if (!lexists(abs)) actions.push({ kind: "mkdir", path: d });
     else if (lstatSync(abs).isSymbolicLink() || !lstatSync(abs).isDirectory()) actions.push({ kind: "mkdir", path: d }); // 交给 preflight 报出来
   }
-  for (const l of layers) file(`${l.id}/README.md`, readmeText(l, classes));
+  for (const l of layers) file(`${l.id}/README.md`, manual ? `# ${l.id}\n\n${l.what}。\n` : readmeText(l, classes));
   // 报告按工作台的读法分日报、周报（和升级检查建的一样）：<报告>/日报/、<报告>/周报/
   const reportDir = plan.positions.find((p) => p.key === "报告").path;
   for (const k of Object.keys(REPORT_PARTS)) {
-    if (!lexists(join(root, reportDir, k))) actions.push({ kind: "mkdir", path: `${reportDir}/${k}` });
+    if (!isRealDir(join(root, reportDir, k))) actions.push({ kind: "mkdir", path: `${reportDir}/${k}` });
     file(`${reportDir}/${k}/README.md`, reportPartReadme(k));
   }
+  if (manual) for (const title of ["关于我", "目标和责任", "当前事项", "待确认"]) {
+    file(`${at("关于我")}/${title}.md`, `# ${title}\n`);
+  }
+  const rules = manual ? handbookRules(ctx) : agentsText(ctx);
   const registered = resolveRegistration(root);
   const entry = join(root, "AGENTS.md");
   if (lexists(entry) && !registered.path) {
     if (!realInside(root, entry)) throw new Error("AGENTS.md 指向知识库外面");
     const original = readRuleText(entry);
     actions.push({ kind: "register", path: "AGENTS.md", original, content: putRegistration(original, profileText(ctx), { guide: agentsBlock(plan) }) });
-  } else file("AGENTS.md", registered.path ? agentsText(ctx) : putRegistration(agentsText(ctx), profileText(ctx), { guide: agentsBlock(plan) }));
+  } else file("AGENTS.md", registered.path ? rules : putRegistration(rules, profileText(ctx), { guide: agentsBlock(plan) }));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));
   file("README.md", rootReadme(plan));
 
   // 一问一答建库才先放一份空的采访记录；已经有了（以前建过）就不再多建。梳理的记录由 AI 梳理时写进 99-原始材料/梳理记录/
   let interviews = [];
-  try { interviews = readdirSync(join(root, "99-原始材料", "采访记录")).filter((n) => n.endsWith(".md")); } catch { /* 还没有 */ }
-  if (how === "采访" && !interviews.length) file(`99-原始材料/采访记录/${date}-建库采访.md`, interviewText(ctx));
-  if (actions.some((a) => a.kind === "skip" && a.path === "AGENTS.md")) notes.push("AGENTS.md 已经有了，没动它：里面还没写各样东西在哪的话，说“检查一下我的知识库”可以在末尾补一段。");
+  try { interviews = readdirSync(join(root, at("原件"), "采访记录")).filter((n) => n.endsWith(".md")); } catch { /* 还没有 */ }
+  if (how === "采访" && !interviews.length) file(`${at("原件")}/采访记录/${date}-建库采访.md`, interviewText(ctx));
+  if (!registered.path && actions.some((a) => a.kind === "skip" && a.path === "AGENTS.md")) notes.push("AGENTS.md 已经有了，没动它：里面还没写各样东西在哪的话，说“检查一下我的知识库”可以在末尾补一段。");
   let others = [];
-  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !layers.some((l) => l.id === n) && !["README.md", "AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
+  try { others = readdirSync(root).filter((n) => !n.startsWith(".") && !NEW_LAYERS.some((l) => l.id === n) && !layers.some((l) => l.id === n) && !subDirs.some(d => d.split("/")[0] === n) && !["README.md", "AGENTS.md", "CLAUDE.md", "index.md", ROOT_PROFILE, "工作台"].includes(n)); } catch { /* 文件夹还不存在 */ }
   if (others.length) notes.push(`这个文件夹里原来就有东西（${others.slice(0, 6).join("、")}${others.length > 6 ? " 等" : ""}）：没动它们。它们要是你原有的资料，先说“帮我梳理一下我的资料”或“检查一下我的知识库”，按你的放法登记，不用搬进新文件夹。`);
   // 在云盘同步的位置：提醒一次“保持下载”（和以前的骨架同一套判断）
   const cloud = cloudStatus(root);
   if (cloud.synced || cloud.maybe) notes.push(CLOUD_KEEP_NOTE);
   preflight(root, actions);
-  return { root, format: NEW_FORMAT, date, how, cloud, classes: classes.map((c) => ({ type: c.type, folder: c.folder, ...(Object.keys(c.statusMap).length ? { 状态对照: formatStatusMap(c.statusMap) } : {}) })), actions, notes };
+  return { root, format: manual ? HANDBOOK_FORMAT : NEW_FORMAT, date, how, cloud, classes: classes.map((c) => ({ type: c.type, folder: c.folder, ...(Object.keys(c.statusMap).length ? { 状态对照: formatStatusMap(c.statusMap) } : {}) })), actions, notes };
 }
 
 export function runInitNew(rootArg, opts = {}) {

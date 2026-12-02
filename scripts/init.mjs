@@ -25,6 +25,7 @@ export const USAGE = `用法：node init.mjs <知识库根目录> [选项]
   --name 王总              老板的称呼
   --shop 示例小店          店名或品牌
   --date 2026-10-20        建库日期（默认今天）
+  --numbered               仅新建时选用上一版编号结构（老板知识库/3）
   --how 梳理               新结构怎么建：梳理（默认：先读老板已有的资料，他确认了再搭）、采访（没有现成资料，一问一答）、空（只搭架子）
   --focus "客户,产品"      新结构：梳理后老板确认的“我关注的”几类，逗号隔开。项目总有；客户、产品写了才建；
                            类型库里的别的类（作品、渠道、门店、伙伴、主题、案例）和老板自己的一类从 11- 起建文件夹。
@@ -810,11 +811,11 @@ function parseMap(raw) {
 }
 
 const CLI_SPEC = {
-  flags: { "--dry-run": "dryRun", "--update-agents": "updateAgents", "--obsidian": "obsidian", "--plain": "plain", "--v2": "v2" },
+  flags: { "--numbered": "numbered", "--dry-run": "dryRun", "--update-agents": "updateAgents", "--obsidian": "obsidian", "--plain": "plain", "--v2": "v2" },
   values: { "--name": "name", "--shop": "shop", "--date": "date", "--focus": "focus", "--how": "how", "--map": "map", "--readonly": "readonly", "--exclude": "exclude", "--refresh-originals": "refreshOriginals" },
 };
 /** 和 --refresh-originals 一起用不了的 */
-const NOT_WITH_REFRESH = { map: "--map", readonly: "--readonly", exclude: "--exclude", name: "--name", shop: "--shop", updateAgents: "--update-agents", obsidian: "--obsidian", plain: "--plain" };
+const NOT_WITH_REFRESH = { numbered: "--numbered", map: "--map", readonly: "--readonly", exclude: "--exclude", name: "--name", shop: "--shop", updateAgents: "--update-agents", obsidian: "--obsidian", plain: "--plain" };
 
 if (isMainModule(import.meta.url)) {
   runCli(process.argv.slice(2), CLI_SPEC, USAGE, ({ opts, positional }) => {
@@ -841,7 +842,7 @@ if (isMainModule(import.meta.url)) {
     const oldOnly = ["v2", "map", "readonly", "exclude", "updateAgents", "obsidian", "plain"].some((k) => opts[k] !== undefined);
     const target = resolve(positional[0]);
     if (oldOnly && isNewSkeleton(target)) {
-      console.error("这是新结构的知识库（AGENTS.md 里的登记写着“格式: 老板知识库/3”）。--v2、--map、--readonly、--exclude、--update-agents、--obsidian、--plain 是以前九层骨架的参数，这里用不上：不带它们再跑一次，只补缺的。");
+      console.error("这是新结构的知识库（AGENTS.md 里的登记标明是新版骨架）。--v2、--map、--readonly、--exclude、--update-agents、--obsidian、--plain 是以前九层骨架的参数，这里用不上：不带它们再跑一次，只补缺的。");
       process.exit(1);
     }
     if (!oldOnly && !isOldSkeleton(target)) {

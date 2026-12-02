@@ -41,9 +41,9 @@ test('新库三条路都带根导航，按实际关注类型和报告位置带�
   for (const how of ['空', '梳理', '采访']) {
     const root = temp();
     write(root, '助理/花名册.md', '# 花名册\n');
-    runInitNew(root, { how, focus: '学员|11-学员|在读=进行中', date: '2026-12-09' });
+    runInitNew(root, { how, focus: '学员|学员|在读=进行中', date: '2026-12-09' });
     const text = read(root, 'README.md');
-    for (const s of ['从哪开始', '01-关于我', '02-项目', '11-学员', '99-原始材料', '[报告](报告)', 'AGENTS.md', '知识库登记']) assert.ok(text.includes(s), s);
+    for (const s of ['从哪开始', '全局', '工作', '学员', 'data/原始资料', '[报告](报告)', 'AGENTS.md', '知识库登记']) assert.ok(text.includes(s), s);
     assert.ok(!text.includes('[['), '根导航用普通链接，指文件夹也不会被检查报成断链');
     assert.doesNotMatch(text, /10-客户|状态对照|\| 是什么 \| 在哪 \|/);
     assert.deepEqual(checkKnowledgeBase(root).errors, []);
@@ -293,7 +293,7 @@ test('动态和标准独立往来同样可写，照原排法追加，未登记�
     write(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('| 可写 | 是 |', '| 可写 | 否 |'));
     assert.equal(can(root, rel).ok, false);
   }
-  const root = temp(); runInitNew(root, { how: '空' });
+  const root = temp(); runInitNew(root, { numbered: true, how: '空' });
   write(root, '02-项目/甲/README.md', '---\n类型: 项目\n名称: 甲\n状态: 进行中\n---\n');
   write(root, '02-项目/甲/往来记录.md', '# 往来记录\n## 2026-12-09\n原记录。\n');
   assert.equal(can(root, '02-项目/甲/往来记录.md').ok, true);

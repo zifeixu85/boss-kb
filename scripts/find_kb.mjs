@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { resolveRegistration } from "./registration.mjs";
 // 老板知识库（boss-kb）：在别的项目里找到老板的知识库，看清它的格式、各层在哪、用不用 Obsidian 的写法；
 // 也能检查“这个位置库外能不能写”。只读，不改任何文件。原来是 boss-kb-access 的 find_kb.mjs，2026-10-11 并进 boss-kb。
 //
@@ -16,7 +17,7 @@ import {
   cloudHints, resolveLayout, isDir, isFile, readText, readRuleText, realish, realInside, isMainModule,
 } from "./access-lib.mjs";
 import { logOrder } from "./object-log.mjs";
-import { readMapping, listObjects, classesOf, writable, isNewSkeleton, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
+import { handbookFormat, readMapping, listObjects, classesOf, writable, isNewSkeleton, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
 
 const FORMAT_NAME = { unmapped: "已经记下位置，还没有地图（待升级检查）", mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 AGENTS.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
 const EDITOR_LINE = {
@@ -125,7 +126,7 @@ function describe(root, kind, from, cwd, warnings) {
     if (!inbox) warnings.push(`登记的收件箱（${inboxPos.path}）现在没有：要写东西先问老板。`);
     const lay = resolveLayout(root);
     const ours = isNewSkeleton(root);
-    const how = ours ? "按AGENTS.md 里的登记找。客户、项目、产品一个一份文件，新往来记在各自文件的“往来记录”末尾。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
+    const how = ours ? "按 AGENTS.md 里的登记找。每类按“我关注的”认文件，新往来按“叫法”追加。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
     return { ...base, format: ours ? "老板知识库（各样东西在哪登记在 AGENTS.md）" : base.format, how, structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
   }
   if (kind === "unmapped") {
@@ -208,7 +209,8 @@ function memoryOrDraft(ctx, yes, no) {
   for (const c of ctx.classes) {
     const drafts = `${norm(c.folder)}/草稿`;
     const besideObject = (c.objectDirs || []).some((d) => norm(d) === dir);
-    if (dir !== drafts && !besideObject) continue;
+    const output = c.handbook && c.objectDirs.some(d => dir === norm(d) + "/产出");
+    if (c.handbook ? !output : dir !== drafts && !besideObject) continue;
     if (exists && besideObject) return null; // 已有的文件（多半就是这个对象本身）交给后面的判断
     if (!/\.md$/i.test(abs)) return no("草稿写成 .md 文件。");
     if (exists) return no("已经有同名文件了：换个名字（末尾加 -2、-3），不覆盖。");
@@ -309,11 +311,12 @@ function checkWriteMapped(r, raw) {
     } catch (e) { return no(e.message); }
   }
   {
+    const manual = handbookFormat(resolveRegistration(r.root).text);
     const logDir0 = pos[LOG_KEY].path;
     const md = memoryOrDraft({
       rel: norm(rel), abs, exists, copies, prefs: `${pos["关于我"].path}/协作偏好.md`, userPage: pos["你是谁这一页"]?.path,
       assistants: pos["助理"].path,
-      classes: m.classes.map((c) => ({ type: c.type, folder: c.folder, objectDirs: listObjects(r.root, c, { logDir: logDir0 }).filter((o) => /^readme\.md$/i.test(basename(o.rel)) || (c.patterns || []).some((p) => !p.split("/").pop().includes("*") && p.split("/").pop() === basename(o.rel))).map((o) => norm(dirname(o.rel))) })),
+      classes: m.classes.map((c) => ({ type: c.type, folder: c.folder, handbook: manual, objectDirs: listObjects(r.root, c, { logDir: logDir0 }).filter((o) => /^readme\.md$/i.test(basename(o.rel)) || (c.patterns || []).some((p) => !p.split("/").pop().includes("*") && p.split("/").pop() === basename(o.rel))).map((o) => norm(dirname(o.rel))) })),
     }, yes, no);
     if (md) return md;
   }

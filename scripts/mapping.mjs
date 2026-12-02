@@ -12,8 +12,12 @@ export { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, fo
 
 /** 新骨架（init-new.mjs）建的库：最外层 知识库档案.md 开头写着“格式: 老板知识库/3”。只有这种库，AI 才往老板的对象文件里直接记往来 */
 export const NEW_FORMAT_MARK = "老板知识库/3";
+export const HANDBOOK_FORMAT = "老板知识库/4";
+export function handbookFormat(text) {
+  return sectionTable(text, "建库信息")?.rows.some(([key, value]) => key === "格式" && value === HANDBOOK_FORMAT) ?? false;
+}
 export function isNewSkeleton(root) {
-  try { return head(resolveRegistration(root).text)?.["格式"] === NEW_FORMAT_MARK; } catch { return false; }
+  try { const { text } = resolveRegistration(root); return handbookFormat(text) || head(text)?.["格式"] === NEW_FORMAT_MARK; } catch { return false; }
 }
 
 /** 这一类有没有生命周期（要不要把状态归到阶段） */
@@ -204,6 +208,10 @@ export function readMapping(root, source = resolveRegistration(root)) {
   const positions = {};
   for (const key of POSITION_KEYS) positions[key] = { path: DEFAULT_POSITIONS[key], from: "默认" };
   if (old) for (const [key, layer, sub] of OLD_POSITIONS) positions[key] = { path: [layers[layer] || layer, sub].filter(Boolean).join("/"), from: "旧结构" };
+  if (handbookFormat(text)) {
+    positions.助理.path = "全局/助理";
+    positions.你是谁这一页.path = "全局/USER.md";
+  }
   const pos = sectionTable(text, "位置");
   let posRows = 0;
   if (pos) {

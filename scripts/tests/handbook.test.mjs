@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { runInitNew, HOWS } from "../init-new.mjs";
+import { readMapping, listObjects, head, sectionTable } from "../mapping.mjs";
+import { checkKnowledgeBase } from "../check.mjs";
+import { findKb, checkWrite } from "../find_kb.mjs";
+import { newItem } from "../new-item.mjs";
+
+for (const how of Object.keys(HOWS)) test(`手册建库 · ${how} · 直接读写与重复补缺`, t => {
+  const root = mkdtempSync(join(tmpdir(), "handbook-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  runInitNew(root, { how, focus: "客户", date: "2026-12-02" });
+  const text = readFileSync(join(root, "AGENTS.md"), "utf8");
+  assert.deepEqual(sectionTable(text, "建库信息").rows.slice(0, 2), [["格式", "老板知识库/4"], ["建库方式", HOWS[how]]]);
+  assert.doesNotMatch(text, /\n---\r?\n|^# 知识库登记$/m);
+  assert.deepEqual(readdirSync(root).sort(), ["工作","全局","规范","客户","data","index.md","README.md","CLAUDE.md","AGENTS.md"].sort());
+  const map = readMapping(root);
+  assert.deepEqual(Object.values(map.positions).map(p => p.path), ["全局", "全局/USER.md", "全局/助理", "全局/报告", "data/原始资料", "全局/收件箱", "全局/往来记录"]);
+  assert.equal(existsSync(join(root, "data/原始资料/采访记录/2026-12-02-建库采访.md")), how === "采访");
+  assert.deepEqual(checkKnowledgeBase(root).warnings, []);
+  for (const [type, name, expected] of [["项目","试吃","工作/产品/试吃/README.md"], ["客户","山野小铺","客户/山野小铺/README.md"]]) {
+    const options = { type, name, domain: type === "项目" ? "产品" : undefined, source: "虚构采访" };
+    assert.equal(newItem(root, options), expected);
+    assert.throws(() => newItem(root, options), /已有同名/);
+    assert.deepEqual(Object.keys(head(readFileSync(join(root, expected), "utf8"))), ["类型","名称","状态","更新","确认","隐私","来源"]);
+    const cls = map.classes.find(c => c.type === type);
+    assert.deepEqual(listObjects(root, cls).map(o => o.rel), [expected]);
+    const found = findKb({ kb: root, cwd: root }, {});
+    assert.equal(found.mapping.classes.find(c => c.type === type).count, 1);
+    for (const file of ["动态.md","产出/提纲.md"]) assert.equal(checkWrite(found, join(root, expected, "..", file)).ok, true);
+  }
+  assert.deepEqual(checkKnowledgeBase(root).stats.types, { 项目: 1, 客户: 1 });
+  writeFileSync(join(root, "全局/关于我.md"), "自己的原文\n");
+  rmSync(join(root, "全局/目标和责任.md"));
+  assert.deepEqual(runInitNew(root, {how}).created, ["全局/目标和责任.md"]);
+  assert.equal(readFileSync(join(root, "全局/关于我.md"), "utf8"), "自己的原文\n");
+  assert.equal(readFileSync(join(root, "AGENTS.md"), "utf8"), text);
+});
+
+test("缺省只登记项目，客户和其他领域有就建", t => {
+  const root = mkdtempSync(join(tmpdir(), "handbook-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  runInitNew(root);
+  for (const path of ["客户","财务与资产","个人与家庭","知识与研究"]) assert.equal(existsSync(join(root,path)),false);
+  assert.deepEqual(readMapping(root).classes.map(c => c.type), ["项目"]);
+  assert.deepEqual(checkKnowledgeBase(root).errors, []);
+});

@@ -7,6 +7,7 @@ import { runInitNew, HOWS } from "../init-new.mjs";
 import { readMapping, listObjects, head, sectionTable } from "../mapping.mjs";
 import { checkKnowledgeBase } from "../check.mjs";
 import { findKb, checkWrite } from "../find_kb.mjs";
+import { scan, finalize } from "../upgrade.mjs";
 import { newItem } from "../new-item.mjs";
 
 for (const how of Object.keys(HOWS)) test(`手册建库 · ${how} · 直接读写与重复补缺`, t => {
@@ -17,6 +18,7 @@ for (const how of Object.keys(HOWS)) test(`手册建库 · ${how} · 直接读�
   assert.deepEqual(sectionTable(text, "建库信息").rows.slice(0, 2), [["格式", "老板知识库/4"], ["建库方式", HOWS[how]]]);
   assert.doesNotMatch(text, /\n---\r?\n|^# 知识库登记$/m);
   assert.deepEqual(readdirSync(root).sort(), ["工作","全局","规范","客户","data","index.md","README.md","CLAUDE.md","AGENTS.md"].sort());
+  assert.equal(finalize(scan(root)).profileChanges, false, "预留助理目录不会触发重写登记");
   const map = readMapping(root);
   assert.deepEqual(Object.values(map.positions).map(p => p.path), ["全局", "全局/USER.md", "全局/助理", "全局/报告", "data/原始资料", "全局/收件箱", "全局/往来记录"]);
   assert.equal(existsSync(join(root, "data/原始资料/采访记录/2026-12-02-建库采访.md")), how === "采访");

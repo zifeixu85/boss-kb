@@ -542,7 +542,9 @@ export function finalize(draft) {
   const exists = (p) => existsSync(join(root, p));
   const plan = structuredClone(draft);
   // 知识库是哪种、登记写在哪，按磁盘上的来，不信草案
-  const now = readMapping(root);
+  const current = resolveRegistration(root);
+  const now = readMapping(root, current);
+  plan.handbook = handbookFormat(current.text);
   plan.upgradedOriginals = now.upgradedOriginals;
   const layout = checkLayout(root);
   const sourceOptions = { rawRoot: cleanPath(plan.positions.find((p) => p.key === "原件")?.path || now.positions.原件.path), excluded: [...layout.excluded, ...layout.noread] };
@@ -564,6 +566,7 @@ export function finalize(draft) {
   for (const p of plan.positions) {
     p.path = cleanPath(p.path);
     // 改了 path 就按新位置重看，不让草案里的旧 state 逼用户多建一份。
+    if (plan.handbook && p.key === "助理" && now.positions.助理.from !== "登记" && p.state === "没有") continue;
     if (exists(p.path) && ["没有", "登记的找不到了"].includes(p.state)) p.state = "对得上";
     if (NOT_OURS.has(p.key)) continue;
     const what = p.key === "报告" ? "，里面分日报、周报两个位置，各放一份三行的说明" : "，里面放一份三行的说明";
@@ -813,7 +816,7 @@ export function agentsBlock(plan, accept = new Set()) {
   const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
   if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意补的开头字段，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
-  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进${(plan.handbook ?? (plan.root && handbookFormat(resolveRegistration(plan.root).text))) ? "事项文件夹的“产出”目录" : "那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里）"}，标“待确认”，不用问。`);
+  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进${plan.handbook ? "事项文件夹的“产出”目录" : "那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里）"}，标“待确认”，不用问。`);
   lines.push("- 状态以后以开头字段为准。AI 更新状态时改开头字段和更新日期；正文旧的状态行保留，可顺手改成一致，读取不依赖它。补字段不代表整份内容已确认。");
   lines.push(MAP_END);
   return lines.join("\n");

@@ -554,7 +554,7 @@ function plannedTooLong(ctx, modules) {
 }
 
 function unmappedFolders(ctx) {
-  const rows = tableRows(ctx.agentsText, "文件夹") || [];
+  const rows = tableRows(section(ctx.agentsText, "地图") ?? ctx.agentsText, "文件夹") || [];
   if (!rows.length) return [];
   const mapped = new Set(rows.map((r) => nfc(stripPath(r[0] || ""))));
   return listDirs(ctx.root).map(nfc).filter((d) => !mapped.has(d)).map((d) => item("地图里没写", [d], `根目录有 ${d}/，AGENTS.md 的地图里没有`,

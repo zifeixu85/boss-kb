@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { outputFolder } from "./output-folder.mjs";
 import { resolveRegistration } from "./registration.mjs";
 // 老板知识库（boss-kb）：在别的项目里找到老板的知识库，看清它的格式、各层在哪、用不用 Obsidian 的写法；
 // 也能检查“这个位置库外能不能写”。只读，不改任何文件。原来是 boss-kb-access 的 find_kb.mjs，2026-10-11 并进 boss-kb。
@@ -209,7 +210,7 @@ function memoryOrDraft(ctx, yes, no) {
   for (const c of ctx.classes) {
     const drafts = `${norm(c.folder)}/草稿`;
     const besideObject = (c.objectDirs || []).some((d) => norm(d) === dir);
-    const output = c.handbook && c.objectDirs.some(d => dir === norm(d) + "/产出");
+    const output = c.handbook && c.objectDirs.some(d => dir === norm(d) + "/" + outputFolder(ctx.registration, join(ctx.root, d)));
     if (c.handbook ? !output : dir !== drafts && !besideObject) continue;
     if (exists && besideObject) return null; // 已有的文件（多半就是这个对象本身）交给后面的判断
     if (!/\.md$/i.test(abs)) return no("草稿写成 .md 文件。");
@@ -314,6 +315,7 @@ function checkWriteMapped(r, raw) {
     const manual = handbookFormat(resolveRegistration(r.root).text);
     const logDir0 = pos[LOG_KEY].path;
     const md = memoryOrDraft({
+      root: r.root, registration: resolveRegistration(r.root).text,
       rel: norm(rel), abs, exists, copies, prefs: `${pos["关于我"].path}/协作偏好.md`, userPage: pos["你是谁这一页"]?.path,
       assistants: pos["助理"].path,
       classes: m.classes.map((c) => ({ type: c.type, folder: c.folder, handbook: manual, objectDirs: listObjects(r.root, c, { logDir: logDir0 }).filter((o) => /^readme\.md$/i.test(basename(o.rel)) || (c.patterns || []).some((p) => !p.split("/").pop().includes("*") && p.split("/").pop() === basename(o.rel))).map((o) => norm(dirname(o.rel))) })),

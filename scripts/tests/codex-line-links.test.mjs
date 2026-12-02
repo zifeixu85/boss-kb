@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runInit } from '../init.mjs';
+import { runInit as initHistoricalLibrary } from '../init.mjs';
+// Reproduce historical sidecar libraries for the compatibility checks below.
+const runInit = (root, options) => initHistoricalLibrary(root, { embedRegistration: false, ...options });
 import { checkKnowledgeBase } from '../check.mjs';
 
 function fixture(t) {

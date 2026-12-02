@@ -10,6 +10,7 @@
 //   node upgrade.mjs "<知识库>" [--plan …] --write [--accept 建-收件箱,补状态-项目] [--no-map]
 //       老板确认后才带 --write：写对照表；AGENTS.md 加一段（--registration-only 只写登记；--no-map 暂缓写入）；--accept 里点名的补和建才做（all 含建报告、建收件箱，不建-报告 排除；别的文件夹必须点名）
 // 退出码：0 正常，1 参数或草案不对，2 文件夹不存在。
+import { layoutMoves, moveLayout } from "./layout-move.mjs";
 import { putRegistration, resolveRegistration, legacyProfiles } from "./registration.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, lstatSync, realpathSync, unlinkSync, writeFileSync, copyFileSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -37,7 +38,7 @@ const isLinkPath = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch 
 const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "未知");
 const base = (rel) => rel.split("/").pop();
 const itemFolder = (root, rel) => isFile(join(root, rel, 'README.md')) && (
-  isFile(join(root, rel, '动态.md')) || isDir(join(root, rel, '资料')) || isDir(join(root, rel, '产出')));
+  isFile(join(root, rel, '动态.md')) || isDir(join(root, rel, '资料')) || ['output','产出','草稿'].some(name => isDir(join(root, rel, name))));
 
 /** 文件夹名像哪一样东西 */
 const POS_HINT = {
@@ -816,8 +817,8 @@ export function agentsBlock(plan, accept = new Set()) {
   const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
   if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意补的开头字段，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
-  lines.push(`- 往来记录记在哪：${parts.join("；")}。记往来、改状态、改“关于我”里的基本情况和协作偏好，先列给我看，我确认再写；我说“帮我记住”的偏好，确认后${has(pos["助理"]) ? `记进叫到的那个助理的 MEMORY.md（助理在 \`${pos["助理"].path}\`）` : "记进“关于我”里的协作偏好"}，不放收件箱；你替我做的方案、报价、稿子，存进${plan.handbook ? "事项文件夹的“产出”目录" : "那个客户或项目旁边的“草稿”文件夹（或它自己的文件夹里）"}，标“待确认”，不用问。`);
-  lines.push("- 状态以后以开头字段为准。AI 更新状态时改开头字段和更新日期；正文旧的状态行保留，可顺手改成一致，读取不依赖它。补字段不代表整份内容已确认。");
+  lines.push(`- 往来记录记在哪：${parts.join("；")}。`);
+  lines.push("- 成果放在对象自己的成果文件夹。已有产出/、草稿/ 沿用，其他位置按本页成果登记。");
   lines.push(MAP_END);
   return lines.join("\n");
 }
@@ -1139,6 +1140,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--json") o.json = true;
+    else if (a === "--move-layout") o.move = argv[++i];
     else if (a === "--plan") o.plan = argv[++i];
     else if (a === "--write") o.write = true;
     else if (a === "--backup-root") o.backupRoot = normalizeInputPath(argv[++i]);
@@ -1159,12 +1161,22 @@ export function main(argv) {
   const root = normalizeInputPath(o.kb);
   if (!isDir(root)) { console.log(`找不到这个文件夹：${root}\n请老板确认知识库放在哪个文件夹。`); return 2; }
   if (o.defer && o.write) { console.log("已暂缓：登记现在写在 AGENTS.md，这次没有写入。"); return 0; }
+  const moves = layoutMoves(root);
+  if (o.move) {
+    if (!["assistants","output"].includes(o.move)) throw new Error("--move-layout 只接受 assistants 或 output");
+    console.log(JSON.stringify(o.write ? moveLayout(root, o.move, { backupRoot:o.backupRoot }) : moves.filter(m => m.kind === o.move), null, 2));
+    return 0;
+  }
+  if (moves.length && !o.json && !o.write) {
+    console.log("可选目录调整（保持现状可略过）：");
+    for (const m of moves) console.log(`- ${m.from} → ${m.to}；单独确认后使用 --move-layout ${m.kind} --write`);
+  }
   const draft = { ...(o.plan ? { ...JSON.parse(readFileSync(o.plan, "utf8")), root } : scan(root)), sets: o.sets };
   for (const [name, value] of Object.entries(o.sets)) if (!value || /[\r\n|:]/.test(value)) throw new Error(`--set 里“${name}”的状态写法不对：${value}`);
   const plan = finalize(draft);
   if (o.json && !o.write) {
     // 草案带上没写状态的每一份文件（清单里只列前几份），好让 AI 逐份填老板说的值
-    const withFills = { ...draft, classes: plan.classes };
+    const withFills = { ...draft, classes: plan.classes, layoutMoves: moves };
     console.log(JSON.stringify(withFills, null, 2));
     return 0;
   }

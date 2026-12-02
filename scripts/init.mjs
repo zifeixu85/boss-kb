@@ -6,6 +6,7 @@
 // 建库档案已经写了“就地建图”的，再跑时不用带这三个参数：按建库档案的“目录对应”表来；带了但和表里对不上就报错，什么都不写。
 // --refresh-originals <文件夹>：老板确认是自己改的以后，重新登记原件清单里这个文件夹下的文件。
 // 用法见下面的 USAGE，或 node init.mjs --help。
+import { readRuleText, writeTextAtomic, realInside } from "./access-lib.mjs";
 import { putRegistration, resolveRegistration } from "./registration.mjs";
 import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from "node:fs";
 import { join, resolve, dirname, isAbsolute } from "node:path";
@@ -635,6 +636,7 @@ function ignoreAction(root, excluded) {
 }
 
 export function planInit(rootArg, opts = {}) {
+  opts = { embedRegistration: true, ...opts };
   const root = resolve(rootArg);
   if (opts.obsidian && opts.plain) throw new Error(EDITOR_BOTH);
   refuseSample(root);
@@ -653,7 +655,7 @@ export function planInit(rootArg, opts = {}) {
   const mapped = resolved.mapped || Boolean(saved);
   const source = resolveRegistration(root);
   const firstInit = !source.path;
-  const embed = source.path === "AGENTS.md" || (firstInit && opts.embedRegistration && (!existsSync(join(root, "AGENTS.md")) || MARK_START.test(read(join(root, "AGENTS.md"))) || opts.updateAgents));
+  const embed = source.path === "AGENTS.md" || (firstInit && opts.embedRegistration && (!existsSync(join(root, "AGENTS.md")) || !read(join(root, "AGENTS.md")).trim() || MARK_START.test(read(join(root, "AGENTS.md"))) || opts.updateAgents));
   const actions = [];
   const notes = firstInit ? layoutNotes(root, { layout, readonly, excluded }) : [];
   const editor = editorMode(root, firstInit, opts.obsidian, opts.plain);
@@ -702,24 +704,38 @@ export function planInit(rootArg, opts = {}) {
   const agentsPath = join(root, "AGENTS.md");
   const reconnect = "老板同意后，在知识库里再跑一次 init.mjs --update-agents";
   let connected = true; // 这次跑完，AGENTS.md 里有没有知识库那一段
-  if (!existsSync(agentsPath)) file("AGENTS.md", agentsFile(blockOpts));
-  else {
-    const current = read(agentsPath);
-    if (MARK_START.test(current)) notes.push("AGENTS.md 已有老板知识库标记段，没动它");
-    else if (opts.updateAgents) {
-      const own = /^##\s*我加的规矩/m.test(current) ? "" : `\n${APPENDED_OWN_RULES}`;
-      actions.push({ kind: "append", path: "AGENTS.md", content: `\n\n${agentsBlock({ ...blockOpts, appended: true })}\n${own}` });
-    } else {
-      connected = false;
-      notes.push(`AGENTS.md 已经存在且没有老板知识库标记段：没动它。入口没接上：${reconnect}${mapped ? "（会按登记里的目录对应补上地图）" : ""}`);
+  if (opts.embedRegistration) {
+    if (source.warnings.some(w => /标记不完整|登记为空/.test(w))) throw new Error(source.warnings.join("；"));
+    if ((firstInit && embed) || (opts.updateAgents && source.path && source.path !== "AGENTS.md")) {
+      if (!realInside(root, agentsPath)) throw new Error("AGENTS.md 指向知识库外面");
+      const original = existsSync(agentsPath) ? readRuleText(agentsPath) : "";
+      const routes = agentsBlock(blockOpts).split("## 地图\n")[1].split("## 怎么读\n")[0].trimEnd();
+      let guide = [MARK_START_TEXT, `# ${opts.name || "我"}的知识库（${opts.shop || "资料"}）`, "## 地图", routes, MARK_END_TEXT].join("\n");
+      let text = source.path ? withoutDeferredEntry(source.text) ?? source.text : profileFile({ date, layout, mapped, readonly, excluded, obsidian });
+      if (!source.path && !mapped) {
+        const team = ["助理", "全局/助理", layout["02-关于我"] + "/助理"].find(path => isDir(join(root, path))) ?? "助理";
+        if (!isDir(join(root, team))) dir(team);
+        if (team === "助理") guide = guide.replace("|---|---|---|", "|---|---|---|\n| 助理 | 花名册与每位助理的入口 | 找助理时 |");
+        text = text.replace(/(## 位置[^\n]*\n\s*\|[^\n]*\n\|[-:| ]+\|)/, "$1\n| 助理 | " + team + " |");
+        text += "\n## 成果\n\n| 项目 | 内容 |\n|---|---|\n| 成果文件夹 | output |\n";
+      }
+      const content = putRegistration(original, text, { old: true, guide });
+      if (existsSync(agentsPath)) actions.push({kind:"register",path:"AGENTS.md",original,content});
+      else file("AGENTS.md",content);
+    } else if (!embed && firstInit) connected = false;
+  } else {
+    if (!existsSync(agentsPath)) file("AGENTS.md", agentsFile(blockOpts));
+    else {
+      const current = read(agentsPath);
+      if (MARK_START.test(current)) notes.push("AGENTS.md 已有老板知识库标记段，没动它");
+      else if (opts.updateAgents) {
+        const own = /^##\s*我加的规矩/m.test(current) ? "" : `\n${APPENDED_OWN_RULES}`;
+        actions.push({ kind: "append", path: "AGENTS.md", content: `\n\n${agentsBlock({ ...blockOpts, appended: true })}\n${own}` });
+      } else {
+        connected = false;
+        notes.push(`AGENTS.md 已经存在且没有老板知识库标记段：没动它。入口没接上：${reconnect}${mapped ? "（会按登记里的目录对应补上地图）" : ""}`);
+      }
     }
-  }
-
-  if (embed && firstInit) {
-    const entry = actions.find(a => a.path === "AGENTS.md");
-    const registration = profileFile({ date, layout, mapped, readonly, excluded, obsidian });
-    if (entry) entry.content = putRegistration(entry.content, registration, { old: true });
-    else actions.push({ kind: "append", path: "AGENTS.md", content: "\n" + putRegistration("", registration, { old: true }) });
   }
   const claudePath = join(root, "CLAUDE.md");
   if (!existsSync(claudePath)) file("CLAUDE.md", "@AGENTS.md\n");
@@ -760,6 +776,9 @@ export function runInit(rootArg, opts = {}) {
       else if (a.kind === "file") {
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, a.content, { flag: "wx" });
+      } else if (a.kind === "register") {
+        if (readRuleText(target) !== a.original) throw new Error("AGENTS.md 已改变，请重新预览");
+        writeTextAtomic(target,a.content);
       } else if (a.kind === "append") appendFileSync(target, a.content);
       else if (a.kind === "edit") writeFileSync(target, a.content); // 只有 Skill 维护的文件（建库档案）才会有
     }
@@ -769,7 +788,7 @@ export function runInit(rootArg, opts = {}) {
     root: plan.root, dryRun: Boolean(opts.dryRun),
     created: plan.actions.filter((a) => a.kind === "file" || a.kind === "dir").map((a) => (a.kind === "dir" ? `${a.path}/` : a.path)),
     appended: appends.map((a) => a.path),
-    edited: plan.actions.filter((a) => a.kind === "edit").map((a) => a.path),
+    edited: plan.actions.filter((a) => a.kind === "edit" || a.kind === "register").map((a) => a.path),
     ...(opts.dryRun && appends.length ? { preview: appends.map((a) => ({ path: a.path, content: a.content })) } : {}),
     skipped: plan.skipped, notes: plan.notes, cloud: plan.cloud,
   };

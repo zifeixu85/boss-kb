@@ -13,7 +13,10 @@ export function checkEntry(root, agentsText, { structure, layout, onManifest, de
   const section = registrationSection(agentsText);
   const bytes = Buffer.byteLength(agentsText);
   const sizeNote = bytes > AGENTS_MAX_BYTES ? sizeWarning(agentsText) : null;
-  if (section && !section.problem) agentsText = agentsText.slice(0, section.start) + agentsText.slice(section.end);
+  if (section && !section.problem) {
+    const outside = agentsText.slice(0, section.start) + agentsText.slice(section.end);
+    agentsText = section.old && MARK_START.test(section.guide) && !MARK_START.test(outside) ? section.guide : outside;
+  }
   const range = managedRange(agentsText);
   if (!range) {
     if (!deferred) errors.push(NO_MARK); // 暂缓追加的（就地建图）由调用方报那一条“入口没接上”

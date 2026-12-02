@@ -17,22 +17,23 @@ for (const how of Object.keys(HOWS)) test(`手册建库 · ${how} · 直接读�
   const text = readFileSync(join(root, "AGENTS.md"), "utf8");
   assert.deepEqual(sectionTable(text, "建库信息").rows.slice(0, 2), [["格式", "老板知识库/4"], ["建库方式", HOWS[how]]]);
   assert.doesNotMatch(text, /\n---\r?\n|^# 知识库登记$/m);
-  assert.deepEqual(readdirSync(root).sort(), ["工作","全局","规范","客户","data","index.md","README.md","CLAUDE.md","AGENTS.md"].sort());
+  assert.deepEqual(readdirSync(root).sort(), ["工作","全局","助理","规范","客户","data","index.md","README.md","CLAUDE.md","AGENTS.md"].sort());
   assert.equal(finalize(scan(root)).profileChanges, false, "预留助理目录不会触发重写登记");
   const map = readMapping(root);
-  assert.deepEqual(Object.values(map.positions).map(p => p.path), ["全局", "全局/USER.md", "全局/助理", "全局/报告", "data/原始资料", "全局/收件箱", "全局/往来记录"]);
+  assert.deepEqual(Object.values(map.positions).map(p => p.path), ["全局", "全局/USER.md", "助理", "全局/报告", "data/原始资料", "全局/收件箱", "全局/往来记录"]);
   assert.equal(existsSync(join(root, "data/原始资料/采访记录/2026-12-02-建库采访.md")), how === "采访");
   assert.deepEqual(checkKnowledgeBase(root).warnings, []);
   for (const [type, name, expected] of [["项目","试吃","工作/产品/试吃/README.md"], ["客户","山野小铺","客户/山野小铺/README.md"]]) {
     const options = { type, name, domain: type === "项目" ? "产品" : undefined, source: "虚构采访" };
     assert.equal(newItem(root, options), expected);
+    assert.ok(existsSync(join(root, expected, "..", "output")));
     assert.throws(() => newItem(root, options), /已有同名/);
     assert.deepEqual(Object.keys(head(readFileSync(join(root, expected), "utf8"))), ["类型","名称","状态","更新","确认","隐私","来源"]);
     const cls = map.classes.find(c => c.type === type);
     assert.deepEqual(listObjects(root, cls).map(o => o.rel), [expected]);
     const found = findKb({ kb: root, cwd: root }, {});
     assert.equal(found.mapping.classes.find(c => c.type === type).count, 1);
-    for (const file of ["动态.md","产出/提纲.md"]) assert.equal(checkWrite(found, join(root, expected, "..", file)).ok, true);
+    for (const file of ["动态.md","output/提纲.md"]) assert.equal(checkWrite(found, join(root, expected, "..", file)).ok, true);
   }
   assert.deepEqual(checkKnowledgeBase(root).stats.types, { 项目: 1, 客户: 1 });
   writeFileSync(join(root, "全局/关于我.md"), "自己的原文\n");

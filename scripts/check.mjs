@@ -7,7 +7,7 @@ import { resolveRegistration } from "./registration.mjs";
 import { existsSync } from "node:fs";
 import { join, resolve, basename } from "node:path";
 import { isMainModule, runCli, LAYER_IDS, RAW_LAYERS, MARK_START, MANIFEST, EDITOR_FIELD, OBSIDIAN,
-  rel, read, isDir, isReadme, inFolder, parseFrontmatter, tableRows, stripPath, resolveLayout, listDirs, kbReadme, parseManifest, parentRulesWarning,
+  rel, read, isDir, isReadme, inFolder, parseFrontmatter, section, tableRows, stripPath, resolveLayout, listDirs, kbReadme, parseManifest, parentRulesWarning,
   checkupFolder, usesObsidian, wikiNameIndex,
 } from "./lib.mjs";
 import { CONNECT_ON_STANDARD, DATE, PLANNED, ENTRY_DEFERRED, ENTRY_DONE, INFERRED_NOTE, NO_AGENTS, NO_BLOCK,
@@ -59,7 +59,7 @@ function checkEntryFiles(ctx, errors, warnings) {
 
 /** 地图（入口暂缓追加时没有地图，不查） */
 function checkMap({ root, agentsText, layerDirs, growth, others, readonly, excluded }, errors, warnings) {
-  const rows = tableRows(agentsText, "文件夹") || [];
+  const rows = tableRows(section(agentsText, "地图") ?? agentsText, "文件夹") || [];
   if (!rows.length) errors.push("AGENTS.md 里没有“地图”表（表头以“文件夹”开头）");
   const mapped = new Set(rows.map((r) => stripPath(r[0] || "")));
   for (const name of mapped) {

@@ -279,7 +279,7 @@ test("结构信号：固定层只有 README、生长模块只有 README、计划
     "",
   ].join("\n"));
   editProfile(root, profile);
-  write(root, "AGENTS.md", readText(root, "AGENTS.md").replace("| 99-原始材料 |", "| 10-作品库 | 我的作品 | 写内容时 |\n| 99-原始材料 |"));
+  write(root, "AGENTS.md", readText(root, "AGENTS.md").replace(/(## 地图\n[\s\S]*?)(\| 99-原始材料 \|)/, "$1| 10-作品库 | 我的作品 | 写内容时 |\n$2"));
   const res = scan(root);
   const empty = itemsOf(res, "structure", "层是空的").map((i) => i.paths[0]).sort();
   assert.deepEqual(empty, ["03-生意", "04-客户", "05-方法与判断", "06-项目", "90-持续生长"]);
@@ -389,6 +389,7 @@ function reportParts(res, label) {
 
 test("问题：体检结果一条一条列；纯格式的（字段、日期、表格、索引、来源写法、能找到新位置）进“我可以直接改的”，敏感信息、缺内容、隐私、找不到新位置的进“要你确认的”", () => {
   const root = newKb();
+  write(root, "AGENTS.md", readText(root,"AGENTS.md").replace("<!-- 本段结束 -->","<待补的目录说明>\n<!-- 本段结束 -->"));
   write(root, "03-生意/丁.md", "---\n类型：产品\n名称: 丁\n更新: 2026-10-20\n确认: 待确认\n隐私: 内部\n来源: 采访\n---\n\n正文。\n");
   write(root, "03-生意/戊.md", note(base({ 类型: "产品", 名称: "戊", 更新: "上周" })));
   write(root, "03-生意/己.md", note(base({ 类型: "产品", 名称: "己" }), "| 档 | 价格 |\n|---|---|\n| 小份 | 38 | 多一格 |"));
@@ -437,7 +438,7 @@ test("问题和结构建议不说两遍：地图里没写的文件夹、只有�
   write(root, "杂物/随手.md", "随手记。\n");
   write(root, "10-作品库/README.md", "# 10-作品库｜这一层的说明\n");
   editProfile(root, resolveRegistration(root).text.replace("|---|---|---|---|\n", "|---|---|---|---|\n| 作品库 | 10-作品库/ | 一周发三篇 | 第 9 题 |\n"));
-  write(root, "AGENTS.md", readText(root, "AGENTS.md").replace("| 99-原始材料 |", "| 10-作品库 | 我的作品 | 写内容时 |\n| 99-原始材料 |"));
+  write(root, "AGENTS.md", readText(root, "AGENTS.md").replace(/(## 地图\n[\s\S]*?)(\| 99-原始材料 \|)/, "$1| 10-作品库 | 我的作品 | 写内容时 |\n$2"));
   appendFileSync(join(root, "AGENTS.md"), `\n${"- 多写的规矩，凑够字节数。\n".repeat(400)}`);
   const res = scan(root);
   const problems = itemsOf(res, "problems");

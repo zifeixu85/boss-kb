@@ -7,7 +7,7 @@ import { STATUS_KEYS, bodyOf } from './upgrade-fields.mjs';
 const SKIP = new Set(['工作台', 'node_modules', '.git', '.obsidian', '.trash']);
 const SYSTEM = /^(?:readme(?:-知识库)?|index|索引|agents|claude|知识库档案|建库档案|动态|往来记录)\.md$/i;
 const marker = (entries) => entries.some((e) => e.isFile() && /^(动态|往来记录)\.md$/i.test(e.name)
-  || e.isDirectory() && /^(资料|产出)$/.test(e.name));
+  || e.isDirectory() && /^(资料|产出|output|草稿)$/.test(e.name));
 const allowed = (rel) => safeRel(rel) && !/[;；*|\r\n]/.test(rel);
 
 /** 只用于发现“像事项”的线索，不拿这里的正文状态当日常读取结果。 */

@@ -117,3 +117,19 @@ test('旧登记的重复标题仍可读取，再保存时只留一个登记标�
   writeFileSync(join(root, 'AGENTS.md'), updated)
   assert.equal(readMapping(root).positions.关于我.path, '全局')
 })
+
+for (const [label, outside] of [
+  ['缺少入口', ''],
+  ['学员长篇规矩', '# 然姐的规矩\r\n' + '保留原文、缩进和尾空格。  \r\n'.repeat(110)],
+  ['另一位老师的标记', '<!-- teacher:start -->\n# 学习助理\n<!-- teacher:end -->'],
+]) test(label + '：建库只拥有登记段', t => {
+  const root = temp(t), file = join(root, 'AGENTS.md')
+  if (outside) writeFileSync(file, outside)
+  runInitNew(root)
+  const result = readFileSync(file, 'utf8')
+  assert.equal(result.startsWith(outside), true)
+  assert.equal(result.slice(outside.length, result.indexOf(START)).trim(), '')
+  assert.equal(result.slice(result.indexOf(END) + END.length).trim(), '')
+  assert.match(resolveRegistration(root).text, /\| 助理 \| 助理 \|/)
+  assert.match(resolveRegistration(root).text, /\| 成果文件夹 \| output \|/)
+})

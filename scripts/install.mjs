@@ -89,7 +89,7 @@ export function checkKb(raw, force, from = "given") {
   else if (found.kind === "mapped") {
     const outer = findKbUp(dirname(kb));
     if (outer && ["v2", "v1"].includes(detectKb(outer).kind)) throw new Refusal(`你给的是知识库里面的一个文件夹（${basename(kb)}）。知识库最外层的文件夹（根目录）是：${outer}\n请用它再来一次。`);
-    notes.push("认出来了：按登记读的知识库（根目录有 知识库档案.md，里面登记了各样东西在哪）。");
+    notes.push("认出来了：按登记读的知识库（根目录有知识库登记，里面登记了各样东西在哪）。");
   }
   else if (found.kind === "v1") notes.push(`认出来了：旧版知识库（根目录有 ${V1_FILE}）。能用；以后回知识库项目说“把旧版知识库升级”。`);
   else {
@@ -557,7 +557,7 @@ export function status() {
 function kbState(kb) {
   if (!isDir(kb)) return "这个文件夹现在找不到了（搬家了？），用新位置重新运行安装。";
   const kind = detectKb(kb).kind;
-  return { v2: "文件夹在，是新版知识库。", mapped: "文件夹在，是按登记读的知识库（有 知识库档案.md）。", v1: "文件夹在，是旧版知识库。", agents: "文件夹在，有 AGENTS.md，但不是老板知识库格式。", none: "文件夹在，但里面没有 AGENTS.md。" }[kind];
+  return { v2: "文件夹在，是新版知识库。", mapped: "文件夹在，是按登记读的知识库（有知识库登记）。", v1: "文件夹在，是旧版知识库。", agents: "文件夹在，有 AGENTS.md，但不是老板知识库格式。", none: "文件夹在，但里面没有 AGENTS.md。" }[kind];
 }
 
 function report(plan, dryRun) {

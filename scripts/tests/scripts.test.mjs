@@ -2426,7 +2426,7 @@ test("R6-5 做内容的老板缺说话方式：提醒（quick 也只是提醒）
 
 /** Obsidian 模式下 AGENTS 标记段“怎么写”里多出来的那一句（和 references/模板.md 同步） */
 const OBSIDIAN_RULE = "- 我用 Obsidian 看这个库：文件之间互相链接用双链 `[[路径]]`（从知识库根目录写起，不带 .md）；README 索引表里只写 `[[路径]]`，别的表格要换显示名写 `[[路径\\|名字]]`。";
-const editorOf = (root) => parseFrontmatter(readText(root, PROFILE))["编辑器"];
+const editorOf = (root) => resolveLayout(root).profile.fm["编辑器"];
 
 test("O1 init --obsidian：建库档案记“编辑器: Obsidian”，01 层索引用双链，AGENTS 只多一句双链的规矩；普通写法不变；体检 0 错误、不提双链", () => {
   const root = tmp();

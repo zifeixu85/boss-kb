@@ -1,3 +1,4 @@
+import { resolveRegistration, registrationSection, putRegistration } from "../registration.mjs";
 // 运行：node --test scripts/tests/upgrade.test.mjs
 // 对照表（mapping.mjs）和升级检查（upgrade.mjs）。三份假数据在 fixtures/：升级-旧结构、升级-新结构、升级-自定义。
 import { test } from "node:test";
@@ -22,6 +23,9 @@ const FIX = (name) => join(HERE, "fixtures", `升级-${name}`);
 const copy = (name) => { const d = join(mkdtempSync(join(tmpdir(), "boss-kb-up-")), name); cpSync(FIX(name), d, { recursive: true }); return d; };
 const read = (root, p) => readFileSync(join(root, p), "utf8");
 const write = (root, p, text) => { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), text); };
+const registered = (root) => resolveRegistration(root).text;
+const editRegistration = (root, text) => write(root, "AGENTS.md", putRegistration(read(root, "AGENTS.md"), text));
+const guide = (root) => registrationSection(read(root, "AGENTS.md")).guide;
 const backupRoot = () => mkdtempSync(join(tmpdir(), "boss-kb-bak-"));
 const plan = (root) => finalize(scan(root));
 const cls = (p, type) => p.classes.find((c) => c.type === type);
@@ -64,7 +68,7 @@ test("对照表：没有档案的文件夹按默认位置，没有任何一类",
 
 test("对照表：新结构只有三列的“我关注的”表照样认，后四列按默认", () => {
   const m = readMapping(FIX("新结构"));
-  assert.equal(m.profile.path, "知识库档案.md");
+  assert.equal(m.profile.path, "AGENTS.md");
   assert.deepEqual(m.problems, []);
   assert.deepEqual(m.classes.map((c) => [c.type, c.folder, c.confirm, c.custom]), [["项目", "02-项目", "已确认", false], ["客户", "10-客户", "已确认", false]]);
   const objs = listObjects(FIX("新结构"), m.classes[0]);
@@ -95,14 +99,14 @@ test("对照表：就地建图的旧结构，客户和项目按“目录对应�
 
 test("对照表：表头改了、类型名不能用、文件夹指到外面、状态对到没有的状态，都说出来而且不采用；类型库里没有的当自定义的一类", () => {
   const root = copy("新结构");
-  write(root, "知识库档案.md", "## 位置\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | ../外面 |\n| 仓库 | 01-关于我 |\n\n## 我关注的\n\n| 类型 | 文件夹 | 确认 | 文件怎么认 | 名称取自 | 状态字段 | 状态对照 |\n|---|---|---|---|---|---|---|\n| 员工 | 03-员工 | 已确认 |  |  |  | 在职=进行中 |\n| 收件箱 | 00-收件箱 | 已确认 |  |  |  |  |\n| 项目 | /etc | 已确认 |  |  |  |  |\n| 客户 | 10-客户 | 已确认 |  |  | stage | a=成交 |\n");
+  editRegistration(root, "## 位置\n\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | ../外面 |\n| 仓库 | 01-关于我 |\n\n## 我关注的\n\n| 类型 | 文件夹 | 确认 | 文件怎么认 | 名称取自 | 状态字段 | 状态对照 |\n|---|---|---|---|---|---|---|\n| 员工 | 03-员工 | 已确认 |  |  |  | 在职=进行中 |\n| 收件箱 | 00-收件箱 | 已确认 |  |  |  |  |\n| 项目 | /etc | 已确认 |  |  |  |  |\n| 客户 | 10-客户 | 已确认 |  |  | stage | a=成交 |\n");
   const m = readMapping(root);
   assert.equal(m.positions.关于我.path, "01-关于我", "指到外面的不采用，回到默认");
   assert.deepEqual(m.classes.map((c) => [c.type, Boolean(c.customType)]), [["员工", true], ["客户", false]], "类型库里没有的“员工”是自定义的一类");
   assert.equal(m.problems.length, 5);
   assert.ok(m.problems.some((p) => p.includes("收件箱") && p.includes("保留的名字")));
   assert.ok(m.problems.some((p) => p.includes("a=成交")));
-  write(root, "知识库档案.md", "## 我关注的\n\n| 类别 | 文件夹 | 确认 |\n|---|---|---|\n| 项目 | 02-项目 | 已确认 |\n");
+  editRegistration(root, "## 我关注的\n\n| 类别 | 文件夹 | 确认 |\n|---|---|---|\n| 项目 | 02-项目 | 已确认 |\n");
   const bad = readMapping(root);
   assert.deepEqual(bad.classes, []);
   assert.ok(bad.problems[0].includes("表头要一字不改"));
@@ -170,7 +174,7 @@ test("升级检查：对老板说的话里没有 Markdown、frontmatter、schema
 test("升级检查：旧结构不用问就出对照——位置、项目和客户、状态对照、叫法都填好，标待确认", () => {
   const p = plan(FIX("旧结构"));
   assert.equal(p.kind, "旧结构");
-  assert.equal(p.profileTarget, "01-AI协作/建库档案.md");
+  assert.equal(p.profileTarget, "AGENTS.md");
   assert.equal(pos(p, "关于我").path, "02-关于我");
   assert.equal(pos(p, "你是谁这一页").path, "02-关于我/基本情况.md");
   assert.equal(pos(p, "收件箱").path, "00-收件箱");
@@ -210,7 +214,7 @@ test("升级检查：新结构本来就对得上，没有要补要建的，只�
 test("升级检查：自定义结构——项目在 <类型>/<日期-项目名>/项目总览.md，英文字段和自己的小标题都认出来", () => {
   const p = plan(FIX("自定义"));
   assert.equal(p.kind, "自己的结构");
-  assert.equal(p.profileTarget, "知识库档案.md");
+  assert.equal(p.profileTarget, "AGENTS.md");
   const c = cls(p, "项目");
   assert.equal(c.folder, "30-项目实验室");
   assert.deepEqual(c.patterns, ["*/*/项目总览.md"]);
@@ -316,10 +320,10 @@ test("升级检查：自定义结构写入——新建档案、AGENTS.md 末尾�
   const agents = read(root, "AGENTS.md");
   const bak = backupRoot();
   const r = apply(plan(root), { backupRoot: bak });
-  assert.deepEqual(r.todo.map((t) => t.path), ["知识库档案.md", "AGENTS.md"], "没点名的补和建都不做");
+  assert.deepEqual(r.todo.map((t) => t.path), ["AGENTS.md"], "没点名的补和建都不做");
   const after = hashes(root);
   for (const [f, h] of Object.entries(before)) if (f !== "AGENTS.md") assert.equal(after[f], h, `${f} 被动了`);
-  assert.deepEqual(Object.keys(after).filter((f) => !(f in before)), ["知识库档案.md"]);
+  assert.deepEqual(Object.keys(after).filter((f) => !(f in before)), []);
   const now = read(root, "AGENTS.md");
   assert.ok(now.startsWith(agents), "原有内容一字不动，只在末尾加");
   assert.ok(now.includes("`30-项目实验室`") && now.includes("active 算进行中") && now.includes("waiting、completed 算已结束") && now.includes("往来记录记在哪"));
@@ -371,7 +375,7 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   const text = report(plan(FIX("自定义")), { full: true });
   const at = (x) => { const i = text.indexOf(x); assert.ok(i >= 0, x); return i; };
   assert.ok(text.startsWith("结论：不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。项目 4 件、客户 3 家我都认出来了"));
-  const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 知识库档案.md 的登记"), at("要加进 AGENTS.md 的全文：")];
+  const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 AGENTS.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
   assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有，我按你库的习惯新建。/, "结论里点名，不说“6 样”“1 样”");
@@ -381,21 +385,21 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   apply(plan(own), { accept: new Set(["all"]), backupRoot: backupRoot() });
   assert.equal(readMapping(own).positions.你是谁这一页.from, "默认");
   // 老板自己登记过这一行的，再检查不会把它删掉
-  write(own, "知识库档案.md", read(own, "知识库档案.md").replace("| 关于我 | 10-自我说明书 |", "| 关于我 | 10-自我说明书 |\n| 你是谁这一页 | 10-自我说明书/USER.md |"));
+  editRegistration(own, registered(own).replace("| 关于我 | 10-自我说明书 |", "| 关于我 | 10-自我说明书 |\n| 你是谁这一页 | 10-自我说明书/USER.md |"));
   apply(plan(own), { backupRoot: backupRoot() });
   assert.equal(readMapping(own).positions.你是谁这一页.from, "登记");
   const done = report(plan(upgraded("新结构")));
   assert.ok(done.startsWith("结论：都对得上，不用改什么。"));
 });
 
-test("升级检查：老板不同意改 AGENTS.md（--no-map）就不动它，登记照写", () => {
+test("升级检查：老板不同意改 AGENTS.md（--no-map）就暂缓整次写入", () => {
   const root = copy("自定义");
   const agents = read(root, "AGENTS.md");
   const r = cli(root, "--write", "--no-map");
   assert.equal(r.status, 0, r.stdout);
   assert.equal(read(root, "AGENTS.md"), agents);
-  assert.ok(existsSync(join(root, "知识库档案.md")));
-  assert.match(r.stdout, /AGENTS\.md 这次没加那一段/);
+  assert.ok(!existsSync(join(root, "知识库档案.md")));
+  assert.match(r.stdout, /已暂缓/);
 });
 
 test("升级检查：旧结构写入——登记写进原来的建库档案，别的小节不动；AGENTS.md 只在末尾加；再跑一次什么都不改", () => {
@@ -403,7 +407,7 @@ test("升级检查：旧结构写入——登记写进原来的建库档案，�
   const profile = read(root, "01-AI协作/建库档案.md");
   const agents = read(root, "AGENTS.md");
   apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
-  const now = read(root, "01-AI协作/建库档案.md");
+  const now = registered(root);
   assert.ok(now.startsWith(profile.replace(/\n+$/, "\n")), "原来的内容都在，只在后面加小节");
   assert.ok(!existsSync(join(root, "知识库档案.md")), "不另建一份档案");
   assert.ok(read(root, "AGENTS.md").startsWith(agents));
@@ -419,14 +423,14 @@ test("升级检查：旧结构写入——登记写进原来的建库档案，�
 test("升级检查：老板自己改过登记（比如把待确认改成已确认、补了一条状态对照），再检查一次不会改回去", () => {
   const root = copy("自定义");
   apply(plan(root), { backupRoot: backupRoot() });
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 项目 | 30-项目实验室 | 待确认 |", "| 项目 | 30-项目实验室 | 已确认 |").replace("completed=已结束", "completed=已结束；on_ice=已结束"));
+  editRegistration(root, registered(root).replace("| 项目 | 30-项目实验室 | 待确认 |", "| 项目 | 30-项目实验室 | 已确认 |").replace("completed=已结束", "completed=已结束；on_ice=已结束"));
   const p = plan(root);
   assert.equal(cls(p, "项目").confirm, "已确认");
   assert.equal(cls(p, "项目").state, "已登记");
   assert.deepEqual(cls(p, "项目").by, { 进行中: 1, 已结束: 3 });
-  const profile = read(root, "知识库档案.md");
+  const profile = registered(root);
   assert.deepEqual(apply(p, { backupRoot: backupRoot() }).todo.map((t) => t.path), ["AGENTS.md"], "登记不动；AGENTS.md 里的摘要跟着老板改的走");
-  assert.equal(read(root, "知识库档案.md"), profile);
+  assert.equal(registered(root), profile);
   assert.match(read(root, "AGENTS.md"), /waiting、completed、on_ice 算已结束/);
   assert.deepEqual(apply(plan(root), { backupRoot: backupRoot() }).todo, []);
 });
@@ -476,8 +480,8 @@ test("升级检查：老板自己本来就有一节叫“位置”（不是登�
   assert.throws(() => upsertSections("## 位置\n\n我家在杭州，常去西湖。\n", { 位置: "| 是什么 | 在哪 |" }), /不是登记的那张表.*这次不改/);
   assert.throws(() => upsertSections("## 位置\n\n| 城市 | 地址 |\n|---|---|\n| 杭州 | 西湖 |\n", { 位置: "| 是什么 | 在哪 |" }), /表头是“城市 \| 地址”/);
   const root = copy("新结构");
-  const profile = `${read(root, "知识库档案.md")}\n## 位置\n\n我家在杭州。\n`;
-  write(root, "知识库档案.md", profile);
+  const profile = `${registered(root)}\n## 位置\n\n我家在杭州。\n`;
+  editRegistration(root, profile);
   const before = hashes(root);
   assert.throws(() => apply(plan(root), { backupRoot: backupRoot() }), /这次不改/);
   assert.deepEqual(hashes(root), before, "一个文件都没动");
@@ -539,7 +543,7 @@ test("升级检查：带回来的草案里路径指到知识库外面、名字�
   d.profile = "../外面/档案.md";
   d.kind = "旧结构";
   const p = finalize(d);
-  assert.equal(p.profileTarget, "知识库档案.md");
+  assert.equal(p.profileTarget, "AGENTS.md");
   assert.equal(p.kind, "自己的结构");
   // 没在清单里的文件，草案里硬塞进 fills 也不会被改
   const d2 = base();
@@ -558,6 +562,7 @@ test("升级检查：AGENTS.md 是指到知识库外面的链接——不顺着�
   assert.throws(() => apply(plan(root), { backupRoot: backupRoot() }), /不在知识库里面|链接/);
   assert.equal(readFileSync(outside, "utf8"), "# 全局规则\n");
   assert.ok(!existsSync(join(root, "知识库档案.md")), "查出问题就一样都不写");
+  rmSync(join(root, "AGENTS.md"));
   // 链到外面的文件夹不当成知识库里的一类
   mkdirSync(join(dirname(root), "外面的项目", "甲"), { recursive: true });
   writeFileSync(join(dirname(root), "外面的项目", "甲", "项目总览.md"), "---\nstatus: active\n---\n");
@@ -586,7 +591,7 @@ test("升级检查：做完给老板一段话拿去搭工作台，写明知识�
   assert.doesNotMatch(r.stdout, /我的知识库-提示词版|让别的项目|my-kb|全局规则/);
   assert.ok(r.stdout.indexOf("下一步：") < r.stdout.indexOf("下面是明细"), "下一步在明细前面");
   const words = nextWords(plan(root));
-  assert.ok(words.includes(root) && words.includes("知识库档案.md") && words.includes("项目（在 30-项目实验室，4 个）") && words.includes("客户（在 20-商业资产库/7-商机与项目推进库，3 个）"));
+  assert.ok(words.includes(root) && words.includes("AGENTS.md") && words.includes("项目（在 30-项目实验室，4 个）") && words.includes("客户（在 20-商业资产库/7-商机与项目推进库，3 个）"));
   assert.ok(r.stdout.includes(words));
 });
 
@@ -653,7 +658,7 @@ test("认对照表：找库时按登记说出七个位置和每一类在哪、�
   mkdirSync(join(root, "10-自我说明书/助理"));
   const r = find(root);
   assert.equal(r.found, true);
-  assert.equal(r.mapping.profile, "知识库档案.md");
+  assert.equal(r.mapping.profile, "AGENTS.md");
   assert.deepEqual(Object.keys(r.mapping.positions), POSITION_KEYS);
   assert.deepEqual(r.mapping.positions.关于我, { path: "10-自我说明书", exists: true, from: "登记" });
   assert.equal(r.mapping.positions.助理.exists, false, "助理没登记：按默认位置看，不在");
@@ -661,7 +666,7 @@ test("认对照表：找库时按登记说出七个位置和每一类在哪、�
   assert.deepEqual(r.mapping.classes.map((c) => [c.type, c.folder, c.count, c.writable]), [["项目", "30-项目实验室", 4, false], ["客户", "20-商业资产库/7-商机与项目推进库", 3, false]]);
   assert.equal(r.inbox, join(root, "00-临时方案草稿"));
   const text = spawnSync(process.execPath, [join(SCRIPTS, "find_kb.mjs"), "--kb", root, "--cwd", tmpdir()], { encoding: "utf8", env: { ...process.env, ...NO_ENV } }).stdout;
-  for (const s of ["登记在：知识库档案.md", "- 关于我 → 10-自我说明书", "- 收件箱 → 00-临时方案草稿", "- 项目 → 30-项目实验室：4 个，原有文件只读", "- 报告 → 90-日志与报告（现在没有）"]) assert.ok(text.includes(s), s);
+  for (const s of ["登记在：AGENTS.md", "- 关于我 → 10-自我说明书", "- 收件箱 → 00-临时方案草稿", "- 项目 → 30-项目实验室：4 个，原有文件只读", "- 报告 → 90-日志与报告（现在没有）"]) assert.ok(text.includes(s), s);
 });
 
 test("认对照表：库外写——收件箱按登记的位置；登记的原有文件默认只读，往来写到登记的往来记录文件夹", () => {
@@ -685,16 +690,16 @@ test("认对照表：库外写——收件箱按登记的位置；登记的原�
 
 test("认对照表：老板标了可写、四个小节都对上的那一类，才往对象自己的文件里记；带日期小标题的加一个小标题", () => {
   const root = upgraded();
-  const prof = read(root, "知识库档案.md");
-  write(root, "知识库档案.md", prof.replace("| 名称去掉日期前缀 | 是 |", "| 名称去掉日期前缀 | 是 |\n| 可写 | 是 |"));
+  const prof = registered(root);
+  editRegistration(root, prof.replace("| 名称去掉日期前缀 | 是 |", "| 名称去掉日期前缀 | 是 |\n| 可写 | 是 |"));
   const p = can(root, "30-项目实验室/客户项目/2026-03-10-茶礼小程序/项目总览.md");
   assert.equal(p.ok, true);
   assert.ok(p.why.includes("只在“关键进展 / 过程日志”这一节最后一行后面加一行"));
   assert.equal(can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md").ok, false, "客户没标可写");
   // 客户标了可写，但“现在”“来源”两个小节没对上：还是不能写
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 往来记录 | 带日期的小标题 |", "| 往来记录 | 带日期的小标题 |\n| 可写 | 是 |"));
+  editRegistration(root, registered(root).replace("| 往来记录 | 带日期的小标题 |", "| 往来记录 | 带日期的小标题 |\n| 可写 | 是 |"));
   assert.equal(can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md").ok, false);
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 下一步 | 下一步动作 |", "| 现在 | 概况 |\n| 来源 | 出处 |\n| 下一步 | 下一步动作 |"));
+  editRegistration(root, registered(root).replace("| 下一步 | 下一步动作 |", "| 现在 | 概况 |\n| 来源 | 出处 |\n| 下一步 | 下一步动作 |"));
   const c = can(root, "20-商业资产库/7-商机与项目推进库/客户-云杉物流.md");
   assert.equal(c.ok, true);
   assert.match(c.why, /加一个带今天日期的小标题/);
@@ -704,7 +709,7 @@ test("认对照表：本 Skill 建的旧结构做完升级检查，库外写的�
   const root = upgraded("旧结构", { accept: new Set(["all"]) });
   const r = find(root);
   assert.equal(r.format, "新版老板知识库");
-  assert.equal(r.mapping.profile, "01-AI协作/建库档案.md");
+  assert.equal(r.mapping.profile, "AGENTS.md");
   assert.equal(r.layers.length, 9);
   const c = checkWrite(r, join(root, "04-客户/企业客户/云杉物流.md"));
   assert.equal(c.ok, true);
@@ -722,7 +727,7 @@ test("认对照表：体检——按登记读进来的原有文件不提示写�
   assert.deepEqual(c.stats.types, { 项目: 4, 客户: 3 });
   assert.doesNotMatch(JSON.stringify(c), /缺少字段|缺少文件开头|缺少固定层/);
   // 登记的文件夹没了、表头被改了：算错误
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 客户 | 20-商业资产库/7-商机与项目推进库 |", "| 客户 | 20-商业资产库/搬走了 |").replace("| 收件箱 | 00-临时方案草稿 |", "| 收件箱 | 00-没有这个 |"));
+  editRegistration(root, registered(root).replace("| 客户 | 20-商业资产库/7-商机与项目推进库 |", "| 客户 | 20-商业资产库/搬走了 |").replace("| 收件箱 | 00-临时方案草稿 |", "| 收件箱 | 00-没有这个 |"));
   const bad = checkKnowledgeBase(root);
   assert.ok(bad.errors.some((e) => e.includes("客户登记的文件夹 20-商业资产库/搬走了 现在没有")));
   assert.ok(bad.errors.some((e) => e.includes("登记的收件箱（00-没有这个）现在没有")));
@@ -850,12 +855,14 @@ test("建库：新建的库顺手把登记写进建库档案——不做升级�
   assert.deepEqual(m.classes.map((c) => [c.type, c.folder, c.confirm, c.statusField, c.derived]), [["项目", "06-项目", "已确认", "状态", false], ["客户", "04-客户", "已确认", "阶段", false]]);
   assert.doesNotMatch(read(root, "01-AI协作/建库档案.md"), /助理|你是谁这一页/);
   const text = report(plan(root));
-  assert.ok(text.startsWith("结论：各样东西在哪已经登记好了，可以直接接工作台。"));
+  assert.match(text, /并进 AGENTS.md/);
   assert.doesNotMatch(text, /同意我把登记写下来吗/, "已经登记好的不再问");
   // 再跑一次建库脚本不重复写；升级检查写一遍也不改档案
   const before = read(root, "01-AI协作/建库档案.md");
   runInit(root, { date: "2026-11-27" });
   assert.equal(read(root, "01-AI协作/建库档案.md"), before);
+  apply(plan(root), { map: false, backupRoot: backupRoot() });
+  assert.equal(resolveRegistration(root).path, "AGENTS.md");
   assert.deepEqual(apply(plan(root), { map: false, backupRoot: backupRoot() }).todo, []);
 });
 
@@ -880,13 +887,13 @@ test("新结构：空文件夹默认建新骨架——八层加地图、总目�
   assert.ok(!existsSync(root), "预演什么都不建");
   const r = initCli(root, "--name", "林总", "--shop", "山野茶铺", "--date", "2026-11-26");
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(readdirSync(root).sort(), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料", "AGENTS.md", "CLAUDE.md", "README.md", "index.md", "知识库档案.md"].sort());
+  assert.deepEqual(readdirSync(root).sort(), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料", "AGENTS.md", "CLAUDE.md", "README.md", "index.md"].sort());
   assert.deepEqual(NEW_LAYERS.map((l) => l.id), ["00-收件箱", "01-关于我", "02-项目", "03-生意", "05-方法与资料", "10-客户", "90-日志与报告", "99-原始材料"]);
   for (const l of NEW_LAYERS) assert.ok(existsSync(join(root, l.id, "README.md")), l.id);
   assert.ok(existsSync(join(root, "03-生意/产品与服务")), "生意这一层不拆，产品留在里面");
   const agents = read(root, "AGENTS.md");
   assert.doesNotMatch(agents, /老板知识库 v2/);
-  assert.doesNotMatch(`${agents}${read(root, "知识库档案.md")}${read(root, "index.md")}`, /01-AI协作|01-关于我\/助理|你是谁这一页/, "不建助理；写入规矩里提到“记进助理的记忆”是约定 11.4");
+  assert.doesNotMatch(`${agents}${registered(root)}${read(root, "index.md")}`, /01-AI协作|01-关于我\/助理|你是谁这一页/, "不建助理；写入规矩里提到“记进助理的记忆”是约定 11.4");
   assert.ok(!existsSync(join(root, "01-关于我", "助理")));
   assert.ok(agents.includes(MAP_START) && agents.includes("林总") && agents.includes("山野茶铺"));
   assert.equal(detectKb(root).kind, "mapped");
@@ -909,14 +916,15 @@ test("新结构：建库时就登记好——项目、客户、产品（产品�
 test("新结构：只补缺的，不覆盖；已经是九层骨架的库照旧走旧的那一套；带 --v2 也建九层", () => {
   const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
   runInitNew(root, { date: "2026-11-26" });
-  write(root, "AGENTS.md", "我改过的地图\n");
+  const custom = "我改过的地图\n" + read(root, "AGENTS.md");
+  write(root, "AGENTS.md", custom);
   rmSync(join(root, "10-客户"), { recursive: true });
   const again = runInitNew(root, { date: "2026-11-27" });
-  assert.equal(read(root, "AGENTS.md"), "我改过的地图\n");
+  assert.equal(read(root, "AGENTS.md"), custom);
   assert.deepEqual(again.created, ["10-客户", "10-客户/README.md"], "采访记录已经有了，不再多建一份空的");
   const old = mkdtempSync(join(tmpdir(), "boss-kb-old-"));
   assert.equal(initCli(old, "--v2", "--date", "2026-11-26").status, 0);
-  assert.ok(existsSync(join(old, "01-AI协作/建库档案.md")) && existsSync(join(old, "04-客户")));
+  assert.ok(resolveRegistration(old).path === "AGENTS.md" && existsSync(join(old, "04-客户")));
   assert.equal(initCli(old, "--date", "2026-11-26").status, 0, "再跑是给旧骨架补缺");
   assert.ok(!existsSync(join(old, "10-客户")) && !existsSync(join(old, "知识库档案.md")));
   assert.throws(() => runInitNew(old), /已经是按以前的九层骨架建的知识库/);
@@ -944,11 +952,11 @@ test("状态三个阶段：老板用自己的叫法，登记了阶段就认；�
   const p = plan(root);
   assert.deepEqual(cls(p, "客户").statusMap, {}, "已经登记的类不自己改登记");
   // 老板说了：报价中算未开始，已流失算已结束 → 在登记里加一行对照
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 客户 | 10-客户 | 已确认 |  |  |  |  |", "| 客户 | 10-客户 | 已确认 |  |  |  | 报价中=未开始；已流失=已结束 |"));
+  editRegistration(root, registered(root).replace("| 客户 | 10-客户 | 已确认 |  |  |  |  |", "| 客户 | 10-客户 | 已确认 |  |  |  | 报价中=未开始；已流失=已结束 |"));
   c = readMapping(root).classes.find((x) => x.type === "客户");
   assert.deepEqual(listObjects(root, c).map((o) => o.status), ["进行中", "未开始", "已结束"], "默认叫法（合作中）照样认");
   assert.deepEqual(readMapping(root).problems, []);
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("报价中=未开始", "报价中=快成了"));
+  editRegistration(root, registered(root).replace("报价中=未开始", "报价中=快成了"));
   assert.ok(readMapping(root).problems.some((x) => x.includes("右边要写三个阶段之一")));
 });
 
@@ -972,7 +980,7 @@ test("新结构：建库收尾的体检结论——还没到、工作台能跑�
   assert.match(line(), /^体检结论：还没到“工作台能跑”，差：.*关于我.*类型画像.*老板最关心.*还没有一个项目、客户或产品/);
   write(root, "01-关于我/基本情况.md", "---\n类型: 关于我\n---\n卖茶的。\n");
   write(root, "10-客户/云杉物流.md", OBJ("客户", "云杉物流", "合作中"));
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("（第 2 题后填：主类型 + 叠加）", "电商品牌：卖茶。").replace("1. （第 10 题后填）", "1. 今天该回访谁。"));
+  editRegistration(root, registered(root).replace("（第 2 题后填：主类型 + 叠加）", "电商品牌：卖茶。").replace("1. （第 10 题后填）", "1. 今天该回访谁。"));
   assert.match(line(), /^体检结论：工作台能跑，标准版还差：至少 1 个产品；至少 1 份方法或判断；梳理或采访记录里还没有你的原话；AGENTS\.md 里还有没填的尖括号。$/);
   write(root, "03-生意/产品与服务/团购礼盒.md", OBJ("产品", "团购礼盒", "在卖"));
   write(root, "05-方法与资料/报价/判断样本.md", "---\n类型: 判断样本\n---\n低于两万不接。\n");
@@ -1020,16 +1028,18 @@ test("以前写的登记（状态对照右边是“在谈、搁着、合作中�
   const p = plan(root);
   assert.ok(report(p).includes("把上面认的写成登记"), "登记里还是旧写法：提议改写成阶段");
   apply(p, { map: false, backupRoot: backupRoot() });
-  assert.match(read(root, "知识库档案.md"), /waiting=已结束/);
+  assert.match(registered(root), /waiting=已结束/);
   assert.ok(checkKnowledgeBase(root).errors.length === 0);
 });
 
 test("建库分流：九层骨架的库缺了建库档案也不叠建新骨架；新骨架的库带以前的参数直接报错，不叠建九层", () => {
   const old = mkdtempSync(join(tmpdir(), "boss-kb-old-"));
   assert.equal(initCli(old, "--v2", "--date", "2026-11-26").status, 0);
-  rmSync(join(old, "01-AI协作/建库档案.md"));
+  const entry = read(old, "AGENTS.md");
+  const section = registrationSection(entry);
+  write(old, "AGENTS.md", entry.slice(0, section.start) + entry.slice(section.end));
   assert.equal(initCli(old, "--date", "2026-11-26").status, 0);
-  assert.ok(existsSync(join(old, "01-AI协作/建库档案.md")), "照旧补回建库档案");
+  assert.equal(resolveRegistration(old).path, "AGENTS.md", "在原有九层地图内补回登记");
   assert.ok(!existsSync(join(old, "10-客户")) && !existsSync(join(old, "知识库档案.md")));
   const fresh = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
   runInitNew(fresh, { date: "2026-11-26" });
@@ -1199,7 +1209,7 @@ test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算�
   assert.match(agents, /除了升级检查时我同意补的开头字段，AI 只读不改/);
   assert.match(agents, /你替我做的方案、报价、稿子，存进那个客户或项目旁边/, "约定 11.3、11.4");
   assert.match(agents, /确认后记进“关于我”里的协作偏好，不放收件箱/, "没有助理的，偏好记进协作偏好");
-  assert.doesNotMatch(agents, /原件/, "原件用到时再建，那段里不提（约定 11.1）");
+  assert.doesNotMatch(guide(root), /原件/, "原件用到时再建，那段里不提（约定 11.1）");
   assert.match(agents, /报了价没回算未开始/, "状态写的是老板自己的说法");
   assert.doesNotMatch(agents, /沉默|筹备|搁着/, "不列我们的默认叫法");
   assert.doesNotMatch(agents, /产品的新往来记在各自文件/, "老板自己的文件，写法和默认一样也只读");
@@ -1217,7 +1227,7 @@ test("约定 11.1：升级检查不问、不建原件文件夹；登记默认位
   apply(plan(root), { accept: new Set(["all"]), backupRoot: backupRoot() });
   assert.ok(!existsSync(join(root, "99-原始材料")));
   assert.equal(readMapping(root).positions.原件.path, "原始材料", "不带编号的库，预留原件位置也不带编号");
-  assert.doesNotMatch(read(root, "AGENTS.md"), /原件/);
+  assert.doesNotMatch(guide(root), /原件/);
   assert.deepEqual(checkKnowledgeBase(root).errors, []);
 });
 
@@ -1258,8 +1268,8 @@ test("预览就是都同意时要写下的全文；补进去的叫法写进状�
   const block = preview.slice(preview.indexOf(MAP_START), preview.indexOf(MAP_END) + MAP_END.length);
   const r = cli(root, "--write", "--accept", "all", "--set", "半亩书店=进行中,栖木咖啡=已结束");
   assert.equal(r.status, 0, r.stdout);
-  assert.equal(read(root, "AGENTS.md").trim(), block.trim(), "写进去的和预览一字不差");
-  assert.match(read(root, "知识库档案.md"), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
+  assert.equal(guide(root), block.trim(), "写进去的和预览一字不差");
+  assert.match(registered(root), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
   assert.match(r.stdout.split("\n")[1], /^改之前的原文件都备份了，在：.+（要恢复哪份/, "第二行就说备份在哪");
 });
 
@@ -1275,7 +1285,7 @@ test("约定 11.4：“帮我记住……”确认后直接记进助理的记忆
   assert.match(can(root, "01-关于我/协作偏好.md").why, /末尾加一行/);
   assert.equal(can(root, "01-关于我/基本情况.md").ok, false, "“关于我”里别的文件照旧不在库外改");
   // 有助理：登记了助理位置、助理有 MEMORY.md 的，记进去
-  write(root, "知识库档案.md", read(root, "知识库档案.md").replace("| 关于我 | 01-关于我 |", "| 关于我 | 01-关于我 |\n| 助理 | 01-关于我/助理 |"));
+  editRegistration(root, registered(root).replace("| 关于我 | 01-关于我 |", "| 关于我 | 01-关于我 |\n| 助理 | 01-关于我/助理 |"));
   write(root, "01-关于我/助理/总助-小茶/MEMORY.md", "# 记忆\n");
   assert.match(can(root, "01-关于我/助理/总助-小茶/MEMORY.md").why, /- <今天的日期>｜<要记住的规矩>；<为什么>/);
   assert.equal(can(root, "01-关于我/助理/总助-小茶/SOUL.md").ok, false);
@@ -1319,7 +1329,7 @@ test("先梳理再搭：--focus 只建老板在管的几类——学员是自己
   const m = readMapping(root);
   assert.deepEqual(m.problems, []);
   assert.deepEqual(m.classes.map((c) => [c.type, c.folder, Boolean(c.customType)]), [["项目", "02-项目", false], ["学员", "11-学员", true], ["作品", "12-作品", false]]);
-  const profile = read(root, "知识库档案.md");
+  const profile = registered(root);
   assert.match(profile, /\n建库方式: 梳理进行中\n/);
   assert.match(profile, /\| 学员 \| 11-学员 \| 已确认 \|  \|  \|  \| 报名=未开始；在读=进行中；结业=已结束 \|/);
   assert.match(profile, /## 信息渠道\n\n\| 渠道 \| 怎么接 \| 范围 \| 上次取到 \| 多久取一次 \| 不取什么 \|/);
@@ -1359,7 +1369,7 @@ test("只搭空架子（--how 空）：不放采访记录，档案写“空库�
   const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
   runInitNew(root, { date: "2026-11-26", how: "空" });
   assert.ok(!existsSync(join(root, "99-原始材料/采访记录")));
-  const profile = read(root, "知识库档案.md");
+  const profile = registered(root);
   assert.match(profile, /\n建库方式: 空库\n/);
   assert.match(profile, /## 下次补访\n想把生意、客户讲给 AI 听，说“继续建库”：先问资料都在哪/);
   assert.throws(() => runInitNew(mkdtempSync(join(tmpdir(), "boss-kb-new-")), { how: "快速" }), /--how 只能写 梳理、采访、空/);
@@ -1373,7 +1383,7 @@ test("升级检查：老板在管、类型库里没有的一类（学员），AI
   const p = finalize(draft);
   assert.ok(report(p).includes("学员：在 学员库，1 个（进行中 1）"), report(p));
   apply(p, { accept: new Set(["all"]), backupRoot: backupRoot() });
-  assert.match(read(root, "知识库档案.md"), /\| 学员 \| 学员库 \| 已确认 \|  \|  \| 阶段 \| 在读=进行中；结业=已结束 \|/);
+  assert.match(registered(root), /\| 学员 \| 学员库 \| 已确认 \|  \|  \| 阶段 \| 在读=进行中；结业=已结束 \|/);
   assert.ok(read(root, "AGENTS.md").includes("学员：在 `学员库`") && read(root, "AGENTS.md").includes("在读算进行中"));
   assert.deepEqual(readMapping(root).problems, []);
   const bad = scan(root);
@@ -1450,7 +1460,7 @@ test("项目先有总助再建知识库，同一份花名册和日报由新档�
   assert.equal(map.positions[LOG_KEY].path, "报告/往来记录");
   assert.equal(existsSync(join(root, "90-日志与报告")), false);
   assert.equal(readFileSync(join(root, "报告/日报/2026-11-29.md"), "utf8"), "原有日报\n");
-  const profile = join(root, "知识库档案.md");
+  const profile = join(root, "AGENTS.md");
   writeFileSync(profile, readFileSync(profile, "utf8").replace("| 报告 | 报告 |", "| 报告 | 店长报告 |"));
   rmSync(join(root, "报告/README.md"));
   runInitNew(root, { how: "梳理" });

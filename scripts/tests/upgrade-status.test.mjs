@@ -78,7 +78,7 @@ test('先只接受已知项，再用 CLI 回答：记住状态对照，新添的
   write(finalize(scan(root)), t);
   assert.equal(readFileSync(join(root, pathOf('项目', name)), 'utf8'), original);
   const r = spawnSync(process.execPath, [new URL('../upgrade.mjs', import.meta.url).pathname, root,
-    '--write', '--accept', 'all', '--no-map', '--set', `${name}=进行中`, '--backup-root', temp(t)], { encoding: 'utf8' });
+    '--write', '--accept', 'all', '--registration-only', '--set', `${name}=进行中`, '--backup-root', temp(t)], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const cls = readMapping(root).classes.find((c) => c.type === '项目');
   assert.equal(cls.statusMap.等回复, '进行中');

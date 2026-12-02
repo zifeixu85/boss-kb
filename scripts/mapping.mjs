@@ -3,6 +3,7 @@
 // 这里是本 Skill 读对照表的唯一一处：升级检查（upgrade.mjs）、找库（find_kb.mjs）、体检（check.mjs）都用它。只读。
 // 表头和列名以约定文件为准，工作台按同一份读；要改先改约定。只用 Node 自带模块。
 import { existsSync, readFileSync, readdirSync, statSync, lstatSync, openSync, readSync, closeSync } from "node:fs";
+import { ROOT_PROFILE, OLD_PROFILE, resolveRegistration } from "./registration.mjs";
 import { join, dirname } from "node:path";
 
 // 纯状态规则单独同步给工作台核心和个人助理模块，公开导出保持兼容。
@@ -12,7 +13,7 @@ export { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, fo
 /** 新骨架（init-new.mjs）建的库：最外层 知识库档案.md 开头写着“格式: 老板知识库/3”。只有这种库，AI 才往老板的对象文件里直接记往来 */
 export const NEW_FORMAT_MARK = "老板知识库/3";
 export function isNewSkeleton(root) {
-  try { return head(readHead(join(root, ROOT_PROFILE)))?.["格式"] === NEW_FORMAT_MARK; } catch { return false; }
+  try { return head(resolveRegistration(root).text)?.["格式"] === NEW_FORMAT_MARK; } catch { return false; }
 }
 
 /** 这一类有没有生命周期（要不要把状态归到阶段） */
@@ -40,8 +41,7 @@ export const defaultLabels = (type) => Object.keys(TYPE_LIBRARY[type] || {});
 export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
 
 /** 档案按顺序找（约定 9.1）：根目录那份优先 */
-export const ROOT_PROFILE = "知识库档案.md";
-export const OLD_PROFILE = "01-AI协作/建库档案.md";
+export { ROOT_PROFILE, OLD_PROFILE };
 export const UPGRADED_SECTION = "升级补字段的原有文件";
 export const UPGRADED_HEAD = ["文件"];
 
@@ -145,9 +145,8 @@ const unquote = (s) => String(s).trim().replace(/^["']|["']$/g, "");
 
 /** 找档案：根目录 知识库档案.md → 01-AI协作/建库档案.md；都没有返回 null */
 export function findProfile(root) {
-  if (isFile(join(root, ROOT_PROFILE))) return { path: ROOT_PROFILE, kind: "根目录" };
-  if (isFile(join(root, OLD_PROFILE))) return { path: OLD_PROFILE, kind: "旧结构" };
-  return null;
+  const source = resolveRegistration(root);
+  return source.path ? { path: source.path, kind: source.old ? "旧结构" : "根目录" } : null;
 }
 
 /** “文件怎么认”格子：可以写几个，用分号隔开（旧结构的客户有的直接放、有的放在分组里） */
@@ -195,12 +194,12 @@ function dirMap(text) {
  *   problems  表头不对、类型不在类型库里这类问题（人话）
  * 没有档案、档案里什么都没登记：positions 按默认（旧结构按旧结构的默认），classes 旧结构按“目录对应”推出客户和项目。
  */
-export function readMapping(root) {
-  const profile = findProfile(root);
+export function readMapping(root, source = resolveRegistration(root)) {
+  const old = source.old;
+  const profile = source.path ? { path: source.path, kind: old ? "旧结构" : "根目录" } : null;
   const problems = [];
-  const warnings = [];
-  const text = profile ? readFileSync(join(root, profile.path), "utf8").replace(/^﻿/, "") : "";
-  const old = profile?.kind === "旧结构";
+  const warnings = source.warnings;
+  const text = source.text.replace(/^\uFEFF/, "");
   const layers = old ? dirMap(text) : {};
   const positions = {};
   for (const key of POSITION_KEYS) positions[key] = { path: DEFAULT_POSITIONS[key], from: "默认" };

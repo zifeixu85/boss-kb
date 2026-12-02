@@ -1,4 +1,5 @@
 // 老板知识库脚本共用的常量和小工具。只用 Node 自带模块。
+import { resolveRegistration } from "./registration.mjs";
 import { readFileSync, existsSync, statSync, lstatSync, readdirSync, realpathSync, openSync, readSync, closeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -363,16 +364,16 @@ export function missingFromIndex(dir, readmeText, { files = true, skipFile = () 
  */
 export function resolveLayout(root) {
   // 建库档案永远在 01-AI协作/（就地建图时 01 也是新建的，不和老板原有文件夹对应）
-  const profilePath = join(root, "01-AI协作", "建库档案.md");
+  const source = resolveRegistration(root);
   const layout = Object.fromEntries(LAYER_IDS.map((id) => [id, id]));
   const readonly = [];
   const noread = [];
   const excluded = [];
   let structure = "标准";
   let profile = null;
-  if (existsSync(profilePath)) {
-    const text = read(profilePath);
-    profile = { path: profilePath, text, fm: parseFrontmatter(text) || {} };
+  if (source.path) {
+    const text = source.text;
+    profile = { path: join(root, source.path), text, fm: parseFrontmatter(text) || {} };
     if (typeof profile.fm["结构"] === "string") structure = profile.fm["结构"];
     for (const r of tableRows(text, "实际位置") || []) {
       const layer = stripPath(r[0] || "");

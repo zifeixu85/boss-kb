@@ -6,6 +6,7 @@
 // 建库档案已经写了“就地建图”的，再跑时不用带这三个参数：按建库档案的“目录对应”表来；带了但和表里对不上就报错，什么都不写。
 // --refresh-originals <文件夹>：老板确认是自己改的以后，重新登记原件清单里这个文件夹下的文件。
 // 用法见下面的 USAGE，或 node init.mjs --help。
+import { putRegistration, resolveRegistration } from "./registration.mjs";
 import { existsSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } from "node:fs";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 import { isMainModule, runCli,
@@ -593,7 +594,7 @@ export const EDITOR_BOTH = "--obsidian 和 --plain 只能选一个：老板用 O
 function editorMode(root, firstInit, wanted, plain) {
   const vault = isDir(join(root, ".obsidian"));
   if (firstInit) return { obsidian: Boolean(wanted) || (vault && !plain), note: !wanted && !plain && vault ? OBSIDIAN_SEEN : null };
-  const obsidian = usesObsidian(parseFrontmatter(read(join(root, PROFILE))));
+  const obsidian = usesObsidian(parseFrontmatter(resolveRegistration(root).text));
   if (wanted && !obsidian) throw new Error(NOT_OBSIDIAN_KB);
   if (plain && obsidian) throw new Error(NOT_PLAIN_KB);
   return { obsidian, note: !obsidian && !plain && vault ? OBSIDIAN_SEEN_PLAIN : null };
@@ -601,8 +602,8 @@ function editorMode(root, firstInit, wanted, plain) {
 
 /** 示例库（建库档案写了“示例: 是”）不在这里建库 */
 function refuseSample(root) {
-  const profilePath = join(root, "01-AI协作", "建库档案.md");
-  if (existsSync(profilePath) && (parseFrontmatter(read(profilePath)) || {})["示例"] === "是") {
+  const source = resolveRegistration(root);
+  if (source.path && (parseFrontmatter(source.text) || {})["示例"] === "是") {
     throw new Error("这是示例库，不在这里建库；新建一个空文件夹再跑 init");
   }
 }
@@ -649,7 +650,9 @@ export function planInit(rootArg, opts = {}) {
   const resolved = resolveOptions(root, opts);
   const { layout, readonly, excluded } = resolved;
   const mapped = resolved.mapped || Boolean(saved);
-  const firstInit = !existsSync(join(root, "01-AI协作", "建库档案.md"));
+  const source = resolveRegistration(root);
+  const firstInit = !source.path;
+  const embed = source.path === "AGENTS.md" || (firstInit && opts.embedRegistration && (!existsSync(join(root, "AGENTS.md")) || MARK_START.test(read(join(root, "AGENTS.md"))) || opts.updateAgents));
   const actions = [];
   const notes = firstInit ? layoutNotes(root, { layout, readonly, excluded }) : [];
   const editor = editorMode(root, firstInit, opts.obsidian, opts.plain);
@@ -677,7 +680,9 @@ export function planInit(rootArg, opts = {}) {
     if (readmes[layer.id] === KB_README && !existsSync(join(root, readmePath))) {
       notes.push(`${where}/ 里已经有你自己的 README.md，没动它；知识库的说明写在 ${readmePath}`);
     }
-    file(readmePath, layerReadme(layer, where, { snapshot: mapped && layer.id === "04-客户", collab, manifest: withManifest, obsidian }));
+    let readme = layerReadme(layer, where, { snapshot: mapped && layer.id === "04-客户", collab, manifest: withManifest, obsidian });
+    if (embed && layer.id === "01-AI协作") readme = readme.replace(/^\| 建库档案 \|.*$/m, `| 知识库登记 | 登记 | | 类型画像、关心的事和启用的模块 | ${obsidian ? "[[AGENTS#知识库登记]]" : "[知识库登记](../AGENTS.md#知识库登记)"} |`);
+    file(readmePath, readme);
   }
 
   const interviews = `${layout["99-原始材料"]}/采访记录`;
@@ -686,7 +691,7 @@ export function planInit(rootArg, opts = {}) {
     const kind = mapped ? "接入采访" : "建库采访";
     file(`${interviews}/${date}-${kind}.md`, interviewFile({ date, who: opts.name, kind }));
   }
-  file(PROFILE, profileFile({ date, layout, mapped, readonly, excluded, obsidian }));
+  if (!embed) file(PROFILE, profileFile({ date, layout, mapped, readonly, excluded, obsidian }));
   if (manifest) file(MANIFEST, manifestFile({ date, ...manifest }));
   file("01-AI协作/任务手册/整理新材料.md", TASK_SORT(date));
   file("01-AI协作/任务手册/每周复盘.md", TASK_REVIEW(date));
@@ -709,6 +714,12 @@ export function planInit(rootArg, opts = {}) {
     }
   }
 
+  if (embed && firstInit) {
+    const entry = actions.find(a => a.path === "AGENTS.md");
+    const registration = profileFile({ date, layout, mapped, readonly, excluded, obsidian });
+    if (entry) entry.content = putRegistration(entry.content, registration, { old: true });
+    else actions.push({ kind: "append", path: "AGENTS.md", content: "\n" + putRegistration("", registration, { old: true }) });
+  }
   const claudePath = join(root, "CLAUDE.md");
   if (!existsSync(claudePath)) file("CLAUDE.md", "@AGENTS.md\n");
   else if (!/@AGENTS\.md/.test(read(claudePath))) {
@@ -719,9 +730,9 @@ export function planInit(rootArg, opts = {}) {
   if (ignore) actions.push(ignore);
   // 入口接上了：建库档案（Skill 维护的文件）开头的“入口: 暂缓”只删这一行，别的不动
   if (opts.updateAgents && connected && !firstInit) {
-    const edited = withoutDeferredEntry(read(join(root, PROFILE)));
+    const edited = withoutDeferredEntry(source.text);
     if (edited !== null) {
-      actions.push({ kind: "edit", path: PROFILE, content: edited });
+      actions.push({ kind: "edit", path: source.path, content: source.path === "AGENTS.md" ? putRegistration(read(agentsPath), edited) : edited });
       notes.push(opts.dryRun ? "入口会接上：建库档案开头的“入口: 暂缓”这一行会删掉，别的不动" : "入口接上了：建库档案开头的“入口: 暂缓”这一行已经删掉，别的没动");
     }
   }
@@ -830,7 +841,7 @@ if (isMainModule(import.meta.url)) {
     const oldOnly = ["v2", "map", "readonly", "exclude", "updateAgents", "obsidian", "plain"].some((k) => opts[k] !== undefined);
     const target = resolve(positional[0]);
     if (oldOnly && isNewSkeleton(target)) {
-      console.error("这是新结构的知识库（最外层 知识库档案.md 写着“格式: 老板知识库/3”）。--v2、--map、--readonly、--exclude、--update-agents、--obsidian、--plain 是以前九层骨架的参数，这里用不上：不带它们再跑一次，只补缺的。");
+      console.error("这是新结构的知识库（AGENTS.md 里的登记写着“格式: 老板知识库/3”）。--v2、--map、--readonly、--exclude、--update-agents、--obsidian、--plain 是以前九层骨架的参数，这里用不上：不带它们再跑一次，只补缺的。");
       process.exit(1);
     }
     if (!oldOnly && !isOldSkeleton(target)) {
@@ -841,7 +852,7 @@ if (isMainModule(import.meta.url)) {
       if (opts.map !== undefined) opts.map = parseMap(opts.map);
       if (opts.readonly !== undefined) opts.readonly = splitList(opts.readonly);
       if (opts.exclude !== undefined) opts.exclude = splitList(opts.exclude);
-      console.log(JSON.stringify(runInit(positional[0], opts), null, 2));
+      console.log(JSON.stringify(runInit(positional[0], { ...opts, embedRegistration: true }), null, 2));
     } catch (e) {
       console.error(String(e.message || e));
       process.exit(1);

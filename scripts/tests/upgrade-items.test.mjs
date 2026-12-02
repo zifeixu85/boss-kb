@@ -192,7 +192,7 @@ test('已经登记过、当时没建的库：再检查一次或直接说“建�
   const old = (name) => {
     const root = fixture(name);
     apply(plan(root), { accept: new Set(['all', '不建-报告', '不建-收件箱']), backupRoot: temp() });
-    const f = join(root, '知识库档案.md');
+    const f = join(root, 'AGENTS.md');
     writeFileSync(f, readFileSync(f, 'utf8').replace(/\| 往来记录（写不进原文件时放这） \| [^|]+ \|/, '| 往来记录（写不进原文件时放这） | 日志与报告/往来记录 |'));
     return root;
   };

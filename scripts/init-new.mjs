@@ -1,15 +1,16 @@
 // 搭老板知识库的新骨架（2026-11-26 起新建的库默认用它）：
 //   00-收件箱、01-关于我、02-项目、03-生意、05-方法与资料、10-客户、90-日志与报告、99-原始材料，
-//   加最外层的 README.md、AGENTS.md、CLAUDE.md、index.md、知识库档案.md。
-// 和旧骨架（init.mjs 的九层）的差别：不带“老板知识库 v2”标记，靠最外层的 知识库档案.md 认；不设 01-AI协作 这一层
-// （建库档案并进 知识库档案.md，协作偏好放 01-关于我）；各样东西在哪、项目和客户怎么认，建库时就登记好（对照表，见 mapping.mjs）；
+//   根目录建 README.md、AGENTS.md（含登记）、CLAUDE.md 和 index.md。
+// 和旧骨架（init.mjs 的九层）的差别：不带“老板知识库 v2”标记，按根目录 AGENTS.md 的登记认；不设 01-AI协作 这一层
+// （登记在 AGENTS.md，协作偏好放 01-关于我）；各样东西在哪、项目和客户怎么认，建库时就登记好（对照表，见 mapping.mjs）；
 // 助理不在这里建。只补缺的，不覆盖已有文件。
+import { putRegistration, resolveRegistration } from "./registration.mjs";
 import { existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { LOG_KEY, ROOT_PROFILE, TYPE_LIBRARY, PHASES, isNewSkeleton, isCustomType, readMapping, hasProjectTeam, customTypeProblem, parseStatusMap, toPhase, cleanPath, safeRel, formatStatusMap } from "./mapping.mjs";
 import { profileSections, agentsBlock, emptyReadme, rootReadme } from "./upgrade.mjs";
 import { REPORT_PARTS, reportPartReadme } from "./upgrade-places.mjs";
-import { today, realInside, KB_MARK } from "./access-lib.mjs";
+import { today, realInside, KB_MARK, readRuleText, writeTextAtomic } from "./access-lib.mjs";
 import { cloudStatus, CLOUD_KEEP_NOTE } from "./lib.mjs";
 
 export const NEW_FORMAT = "老板知识库/3";
@@ -91,7 +92,7 @@ export function newPlan(root = "", chosen = defaultClasses()) {
   const logDir = registered[LOG_KEY]?.from === "登记" ? registered[LOG_KEY].path : reportDir + "/往来记录";
   const position = (key, path, state = "对得上") => ({ key, path, state });
   return {
-    root, kind: "已有登记", ours: true, profile: ROOT_PROFILE, profileTarget: ROOT_PROFILE,
+    root, kind: "已有登记", ours: true, profile: "AGENTS.md", profileTarget: "AGENTS.md",
     positions: [
       position("关于我", "01-关于我"), position("你是谁这一页", "01-关于我/USER.md", "没有"), position("助理", assistantDir || "01-关于我/助理", assistantDir ? "对得上" : "没有"),
       position("报告", reportDir), position("原件", "99-原始材料"), position("收件箱", "00-收件箱"), position(LOG_KEY, logDir),
@@ -115,7 +116,7 @@ function statusHint(classes) {
 function profileText({ date, name, shop, how, classes, plan }) {
   const secs = profileSections(plan);
   return `---
-类型: 知识库档案
+类型: 知识库登记
 格式: ${NEW_FORMAT}
 建库方式: ${HOWS[how]}
 更新: ${date}
@@ -125,7 +126,7 @@ function profileText({ date, name, shop, how, classes, plan }) {
   - 老板知识库 Skill 建骨架
 ---
 
-# 知识库档案
+# 登记内容
 
 ${name || "<称呼>"}${shop ? `（${shop}）` : ""}的知识库，${date} 建。这份是登记：各样东西在哪、每类怎么认、建到哪一步了。AI 和工作台都按这份来读。
 
@@ -191,10 +192,10 @@ ${name || "<称呼>"}${shop ? `，${shop}` : ""}。<一句话：做什么生意�
 |---|---|---|
 ${rows}
 
-最外层还有两份：\`index.md\`（总目录，每层一句话、每个对象一行）、\`知识库档案.md\`（登记：各样东西在哪、每类怎么认、建到哪一步）。
+总目录在 \`index.md\`，每层一句话、每个对象一行。各样东西在哪、每类怎么认、建到哪一步，见本页“知识库登记”。
 
 ## 怎么读
-- 先读这份，再看 \`知识库档案.md\` 的登记；进到某一层先看那里的 README，只打开最相关的三到八份。
+- 先读这份，再看 \`AGENTS.md\` 里的登记；进到某一层先看那里的 README，只打开最相关的三到八份。
 - \`99-原始材料\` 只用来核对原话和数字；\`00-收件箱\` 里没整理的只当“待看”，不当结论。
 - 回答写明用了哪份文件；标着“待确认”的要说出来；找不到就说没找到，不编。
 
@@ -205,7 +206,7 @@ ${rows}
 - 收件箱只放两种：拿不准放哪的；AI 自己整理出来、还没人确认的。
 - 只新增和追加，不覆盖、不移动、不改名、不删除我的文件。
 - ${classes.map((c) => c.type).join("、")}一个一份文件：开头写类型、名称、状态、更新、确认、隐私、来源；正文四节：现在、下一步、往来记录、来源。
-- 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；新的叫法登记进 \`知识库档案.md\` 的“状态对照”。
+- 状态用我自己的叫法，说得清算哪个阶段就行（未开始、进行中、已结束；先放着的算已结束，想接着做再改回来）；新的叫法登记进 \`AGENTS.md\` 里的登记 的“状态对照”。
 - AI 记的都标“待确认”、写明来源。跟我说话不提工具和流程的名字。
 - 指到别的文件写双链：\`[[从最外层写起的路径，不带 .md]]\`。
 
@@ -216,7 +217,6 @@ ${rows}
 ## 跟我说话
 <第 10 题后填：先结论还是先过程、长短、称呼>
 
-${agentsBlock(plan)}
 
 ## 我加的规矩
 （我自己的补充写在这里）
@@ -263,7 +263,7 @@ export function isOldSkeleton(root) {
 
 function refuse(root) {
   if (isOldSkeleton(root)) return "这个文件夹已经是按以前的九层骨架建的知识库：接着用就行；要接工作台，说“检查一下我的知识库”。";
-  if (existsSync(join(root, ROOT_PROFILE)) && !isNewSkeleton(root)) return `这个文件夹里已经有一份“${ROOT_PROFILE}”，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
+  if (resolveRegistration(root).path && !isNewSkeleton(root)) return `这个文件夹里已经有一份“${ROOT_PROFILE}”，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
   return null;
 }
 
@@ -309,11 +309,17 @@ export function planInitNew(rootArg, opts = {}) {
     if (!lexists(join(root, reportDir, k))) actions.push({ kind: "mkdir", path: `${reportDir}/${k}` });
     file(`${reportDir}/${k}/README.md`, reportPartReadme(k));
   }
-  file("AGENTS.md", agentsText(ctx));
+  const registered = resolveRegistration(root);
+  const entry = join(root, "AGENTS.md");
+  if (lexists(entry) && !registered.path) {
+    if (!realInside(root, entry)) throw new Error("AGENTS.md 指向知识库外面");
+    const original = readRuleText(entry);
+    actions.push({ kind: "register", path: "AGENTS.md", original, content: putRegistration(original, profileText(ctx), { guide: agentsBlock(plan) }) });
+  } else file("AGENTS.md", registered.path ? agentsText(ctx) : putRegistration(agentsText(ctx), profileText(ctx), { guide: agentsBlock(plan) }));
   file("CLAUDE.md", "@AGENTS.md\n");
   file("index.md", indexText(ctx));
   file("README.md", rootReadme(plan));
-  file(ROOT_PROFILE, profileText(ctx));
+
   // 一问一答建库才先放一份空的采访记录；已经有了（以前建过）就不再多建。梳理的记录由 AI 梳理时写进 99-原始材料/梳理记录/
   let interviews = [];
   try { interviews = readdirSync(join(root, "99-原始材料", "采访记录")).filter((n) => n.endsWith(".md")); } catch { /* 还没有 */ }
@@ -335,6 +341,7 @@ export function runInitNew(rootArg, opts = {}) {
     for (const a of plan.actions) {
       const abs = join(plan.root, a.path);
       if (a.kind === "mkdir") mkdirSync(abs, { recursive: true });
+      else if (a.kind === "register") { if (readRuleText(abs) !== a.original) throw new Error("AGENTS.md 已改变，请重新建库"); writeTextAtomic(abs, a.content); }
       else if (a.kind === "write") { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, a.content, { flag: "wx" }); }
     }
   }

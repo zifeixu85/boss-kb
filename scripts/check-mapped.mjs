@@ -1,5 +1,6 @@
 // 体检：按登记读的知识库（老板自己的结构，或约定的新结构；根目录有登记过的 知识库档案.md，AGENTS.md 没有“老板知识库 v2”标记）。
 // 查登记本身和磁盘是否对得上；正文状态旧登记提示升级补开头字段。只有用默认写法的那几类才查文件开头。只读。
+import { resolveRegistration } from "./registration.mjs";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, isNewSkeleton } from "./mapping.mjs";
@@ -14,8 +15,10 @@ const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return 
 
 /** 这个文件夹该不该按登记来体检：有登记过的档案，而且不是本 Skill 建的 v2 结构 */
 export function isMappedKb(root, agentsText, markRe) {
-  if (markRe.test(agentsText || "")) return false;
-  try { const m = readMapping(root); return Boolean(m.listed && !m.old); } catch { return false; }
+  try {
+    const m = readMapping(root);
+    return m.listed && !m.old && (m.profile.path === "AGENTS.md" || !markRe.test(agentsText || ""));
+  } catch { return false; }
 }
 
 export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}) {
@@ -90,7 +93,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
  * 标准版：再加至少一个产品、一份方法或判断、采访记录里有原话、AGENTS.md 没有还没填的尖括号。
  */
 function conclude(root, m, types, files, agentsText, errors) {
-  const profile = read(join(root, m.profile.path));
+  const profile = resolveRegistration(root).text;
   const filled = (title) => { const sec = profile.split(/^## /m).find((x) => x.startsWith(title)); return Boolean(sec) && !/（(第 \d+ 题|读完资料)后填/.test(sec) && sec.split("\n").slice(1).some((l) => l.trim()); };
   const inDir = (dir) => files.filter((f) => f.startsWith(`${dir}/`) && !/(^|\/)README(-知识库)?\.md$/i.test(f));
   const about = m.positions.关于我.path;

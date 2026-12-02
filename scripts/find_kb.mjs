@@ -18,7 +18,7 @@ import {
 import { logOrder } from "./object-log.mjs";
 import { readMapping, listObjects, classesOf, writable, isNewSkeleton, logFileFor, objectName, head, readHead, ROOT_PROFILE, OLD_PROFILE, LOG_KEY, POSITION_KEYS, DATED_HEADINGS } from "./mapping.mjs";
 
-const FORMAT_NAME = { unmapped: "已经记下位置，还没有地图（待升级检查）", mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 知识库档案.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
+const FORMAT_NAME = { unmapped: "已经记下位置，还没有地图（待升级检查）", mapped: "按登记读的知识库（老板自己的结构，各样东西在哪登记在 AGENTS.md）", v2: "新版老板知识库", v1: "旧版知识库（知识库说明.md）", agents: "有 AGENTS.md 的文件夹（不是老板知识库格式）" };
 const EDITOR_LINE = {
   obsidian: "编辑器：Obsidian（建库档案开头写着“编辑器: Obsidian”）。文件之间的链接写成双链 [[路径]]，从知识库根目录写起、不带 .md；README 索引表里只写 [[路径]]，别的表格要换显示名写 [[路径\\|名字]]；开头的“来源”照旧写 .md 路径，不写双链。",
   plain: "编辑器：普通写法。链接写成 [名字](相对路径.md)。",
@@ -100,6 +100,7 @@ function whereAmI(root, cwd) {
 function describeMapping(root, warnings, own = false) {
   let m;
   try { m = readMapping(root); } catch { return null; }
+  warnings.push(...m.warnings);
   if (!m.listed) return null;
   for (const p of m.problems) warnings.push(`登记有问题：${p}`);
   const logDir = m.positions[LOG_KEY].path;
@@ -124,8 +125,8 @@ function describe(root, kind, from, cwd, warnings) {
     if (!inbox) warnings.push(`登记的收件箱（${inboxPos.path}）现在没有：要写东西先问老板。`);
     const lay = resolveLayout(root);
     const ours = isNewSkeleton(root);
-    const how = ours ? "按最外层 知识库档案.md 的登记找。客户、项目、产品一个一份文件，新往来记在各自文件的“往来记录”末尾。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
-    return { ...base, format: ours ? "老板知识库（各样东西在哪登记在 知识库档案.md）" : base.format, how, structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
+    const how = ours ? "按AGENTS.md 里的登记找。客户、项目、产品一个一份文件，新往来记在各自文件的“往来记录”末尾。" : "老板自己的结构：不搬不改名，按登记找。登记的原有文件默认只读；要记的往来写到登记的往来记录文件夹。";
+    return { ...base, format: ours ? "老板知识库（各样东西在哪登记在 AGENTS.md）" : base.format, how, structure: null, sample: false, layers: [], modules: [], readOnly: lay.readOnly, noRead: lay.noRead, inbox, workbench, mapping, warnings };
   }
   if (kind === "unmapped") {
     return { ...base, how: UNMAPPED_HOW, structure: null, sample: false, layers: [], modules: [], readOnly: [], noRead: [], inbox: null, workbench, warnings };

@@ -4,6 +4,7 @@
 // 脚本只找信号、出报告；访谈和改结构由 AI 按 references/维护.md 做。体检结果用子进程跑 check.mjs --stage quick 读它的 JSON，
 // 一条条分成“我可以直接改的”（纯格式）和“要你确认的”（见 maintain-check.mjs）。
 // 所有位置按建库档案的“目录对应”换算；跳过 工作台/、隐藏文件夹、node_modules；“原有·不读”的不进去，“原有·只读”的只计数、不读内容。
+import { resolveRegistration } from "./registration.mjs";
 import { existsSync, readdirSync, lstatSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, dirname, resolve, basename, extname, relative, isAbsolute } from "node:path";
 import { runCheck, checkItems } from "./maintain-check.mjs";
@@ -391,7 +392,7 @@ function staleSignals(ctx) {
     if (str(doc.fm["确认"]) === "已过期") {
       items.push(item("已过期", [doc.r], "开头标了“已过期”", "问你：换成新的，还是留着当历史？留着的话，别处引用它的地方改成指向新的", true));
     } else if (!SNAPSHOT_TYPES.has(doc.type) && isDate(upd) && daysSince(upd, date) > ctx.staleDays) {
-      const profile = doc.r === "01-AI协作/建库档案.md";
+      const profile = ctx.profile && doc.r === rel(ctx.root, ctx.profile.path);
       items.push(item("很久没更新", [doc.r], `“更新”是 ${upd}，已经 ${daysSince(upd, date)} 天没动（超过 ${ctx.staleDays} 天）`,
         profile ? "生意有没有变化？可以约一次访谈，按新情况调整结构（见 references/维护.md）"
           : "问你这份还对不对：对就把“更新”改成今天；不对就照新情况改（改已确认的内容等你点头）", true));
@@ -546,7 +547,7 @@ function plannedTooLong(ctx, modules) {
     const days = daysSince(since, ctx.date);
     if (days <= LIMITS.plannedDays) continue;
     const basis = own ? "" : "（这一行没写日期，按建库档案的更新日期算）";
-    out.push(item("计划太久", ["01-AI协作/建库档案.md"], `“启用的模块”里“${m.name}”写着（计划），从 ${since} 起已经 ${days} 天${basis}`,
+    out.push(item("计划太久", [rel(ctx.root, ctx.profile.path)], `“启用的模块”里“${m.name}”写着（计划），从 ${since} 起已经 ${days} 天${basis}`,
       "问你还做不做：做就补材料、建起来；不做就从表里删掉这一行", true));
   }
   return out;
@@ -644,7 +645,7 @@ export function renderReport(result) {
   const no = result.scope.noread.map((x) => `${x}（不读，没进去）`);
   const scope = `这次看了：整理稿 ${result.scope.notes} 份、原始材料 ${result.scope.raw} 份${[...ro, ...no].length ? `；${[...ro, ...no].join("；")}` : ""}。日期按 ${result.date} 算（${result.date_source}）。`;
   const lines = [
-    "---", "类型: 体检报告", `更新: ${result.date}`, "确认: 待确认", "隐私: 内部", "来源: 01-AI协作/建库档案.md", "---", "",
+    "---", "类型: 体检报告", `更新: ${result.date}`, "确认: 待确认", "隐私: 内部", `来源: ${resolveRegistration(result.root).path || "AGENTS.md"}`, "---", "",
     `# ${result.date} 维护报告`, "",
     "> 维护脚本找出来的信号，脚本没有改任何文件。",
     "> “我可以直接改的”：你说“修”我就修；“要你确认的”：一条条回我，没回的下次还会出现。", "",

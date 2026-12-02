@@ -9,6 +9,7 @@
 // 90 层（实际位置）下的 体检/ 也一样：定期维护的体检报告不进索引，上级 README 也不用列它。
 // 建库档案写了“编辑器: Obsidian”的库，补出来的行写双链 [[从库根写起的路径]]（不带 .md、不带别名）。
 // 名字像证件、密码的文件和文件夹不提议进索引。用法见 USAGE，或 node index.mjs --help。
+import { resolveRegistration } from "./registration.mjs";
 import { writeFileSync, existsSync } from "node:fs";
 import { join, resolve, basename, relative, dirname } from "node:path";
 import { isMainModule, runCli, read, isDir, rel, inFolder, parseFrontmatter, kbReadme, missingFromIndex, splitRow, resolveLayout, MARK_START, RAW_LAYERS,
@@ -38,7 +39,7 @@ const str = (v) => (typeof v === "string" ? v : "");
 /** 是不是知识库根目录：有带 v2 标记的 AGENTS.md，或有 01-AI协作/建库档案.md（就地建图、老板暂缓追加入口时 AGENTS.md 里没有标记） */
 function isKbRoot(dir) {
   const agents = join(dir, "AGENTS.md");
-  return (existsSync(agents) && MARK_START.test(read(agents))) || existsSync(join(dir, "01-AI协作", "建库档案.md"));
+  return (existsSync(agents) && MARK_START.test(read(agents))) || Boolean(resolveRegistration(dir).path);
 }
 
 /** README 里没有“## 索引”这一节时说的那一句（预览和 --write 一样）；05 层用的是“方法选择表” */

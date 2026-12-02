@@ -1,3 +1,4 @@
+import { resolveRegistration, putRegistration } from "../registration.mjs";
 // 运行：node --test scripts/tests/maintain.test.mjs
 // 只在 mkdtemp 的临时目录里造库：先用 init.mjs 搭骨架，再按需要加文件。
 import { test } from "node:test";
@@ -25,6 +26,10 @@ const run = (...args) => spawnSync(process.execPath, [join(SCRIPTS, "maintain.mj
 const SUMMARY_LINE = /维护体检：冗余 \d+ · 问题 \d+ · 过期 \d+ · 积压 \d+ · 体量 \d+ · 结构建议 \d+/;
 
 /** 用 init.mjs 搭一个骨架（extra 是 init 的参数，比如就地建图的 --map） */
+function editProfile(root, text) {
+  write(root, "AGENTS.md", putRegistration(readText(root, "AGENTS.md"), text));
+}
+
 function newKb(extra = [], prepare = () => {}) {
   const root = tmp();
   prepare(root);
@@ -266,14 +271,14 @@ test("结构信号：固定层只有 README、生长模块只有 README、计划
   write(root, "02-关于我/基本情况.md", note(base({ 类型: "关于我" })));
   write(root, "10-作品库/README.md", "# 10-作品库｜这一层的说明\n");
   write(root, "杂物/随手.md", "随手记。\n");
-  const profile = readText(root, "01-AI协作/建库档案.md").replace("|---|---|---|---|\n", [
+  const profile = resolveRegistration(root).text.replace("|---|---|---|---|\n", [
     "|---|---|---|---|",
     "| 作品库 | 10-作品库/ | 一周发三篇 | 第 9 题 |",
     "| 案例库 | （计划） | 要拿案例说服新客户 | 2026-08-01 访谈 |",
     "| 门店与会员 | （计划） | 想开门店 | 2026-10-20 访谈 |",
     "",
   ].join("\n"));
-  write(root, "01-AI协作/建库档案.md", profile);
+  editProfile(root, profile);
   write(root, "AGENTS.md", readText(root, "AGENTS.md").replace("| 99-原始材料 |", "| 10-作品库 | 我的作品 | 写内容时 |\n| 99-原始材料 |"));
   const res = scan(root);
   const empty = itemsOf(res, "structure", "层是空的").map((i) => i.paths[0]).sort();
@@ -304,7 +309,7 @@ test("--write：只多出一份报告；同名加 -2、-3；开头固定；报�
   for (const [k, h] of before) assert.equal(after.get(k), h, `${k} 被改了`);
 
   const text = readText(root, name);
-  assert.ok(text.startsWith(`---\n类型: 体检报告\n更新: ${DAY}\n确认: 待确认\n隐私: 内部\n来源: 01-AI协作/建库档案.md\n---\n`));
+  assert.ok(text.startsWith(`---\n类型: 体检报告\n更新: ${DAY}\n确认: 待确认\n隐私: 内部\n来源: AGENTS.md\n---\n`));
   for (const c of CATEGORIES) assert.match(text, new RegExp(`^## .*${c.label}`, "m"));
   assert.match(text, /我可以直接改的/);
   assert.match(text, /要你确认的/);
@@ -325,7 +330,7 @@ test("--write：只多出一份报告；同名加 -2、-3；开头固定；报�
 
 test("示例库：拒绝 --write（退出码 1，什么都不写）；不带 --write 照常输出", () => {
   const root = newKb();
-  write(root, "01-AI协作/建库档案.md", readText(root, "01-AI协作/建库档案.md").replace("格式: 老板知识库/2\n", "格式: 老板知识库/2\n示例: 是\n演示日期: 2026-10-27\n"));
+  editProfile(root, resolveRegistration(root).text.replace("格式: 老板知识库/2\n", "格式: 老板知识库/2\n示例: 是\n演示日期: 2026-10-27\n"));
   const before = snapshot(root);
   const refused = run(root, "--write");
   assert.equal(refused.status, 1);
@@ -431,7 +436,7 @@ test("问题和结构建议不说两遍：地图里没写的文件夹、只有�
   const root = newKb();
   write(root, "杂物/随手.md", "随手记。\n");
   write(root, "10-作品库/README.md", "# 10-作品库｜这一层的说明\n");
-  write(root, "01-AI协作/建库档案.md", readText(root, "01-AI协作/建库档案.md").replace("|---|---|---|---|\n", "|---|---|---|---|\n| 作品库 | 10-作品库/ | 一周发三篇 | 第 9 题 |\n"));
+  editProfile(root, resolveRegistration(root).text.replace("|---|---|---|---|\n", "|---|---|---|---|\n| 作品库 | 10-作品库/ | 一周发三篇 | 第 9 题 |\n"));
   write(root, "AGENTS.md", readText(root, "AGENTS.md").replace("| 99-原始材料 |", "| 10-作品库 | 我的作品 | 写内容时 |\n| 99-原始材料 |"));
   appendFileSync(join(root, "AGENTS.md"), `\n${"- 多写的规矩，凑够字节数。\n".repeat(400)}`);
   const res = scan(root);
@@ -460,6 +465,6 @@ test("Obsidian 写法只看建库档案的“编辑器”：有 .obsidian/ 没�
   write(root, "06-项目/春节.md", note(base({ 类型: "项目", 名称: "春节", 状态: "进行中", 截止: "未定", 负责人: "王总" }), "见 [生意](03-生意/README.md)"));
   const broken = (r) => itemsOf(r, "problems", "断链").map((i) => i.link);
   assert.deepEqual(broken(scan(root)), ["03-生意/README.md"], "只有 .obsidian/ 不算 Obsidian 写法");
-  write(root, "01-AI协作/建库档案.md", readText(root, "01-AI协作/建库档案.md").replace("结构: 标准\n", "结构: 标准\n编辑器: Obsidian（桌面版）\n"));
+  editProfile(root, resolveRegistration(root).text.replace("结构: 标准\n", "结构: 标准\n编辑器: Obsidian（桌面版）\n"));
   assert.deepEqual(broken(scan(root)), [], "建库档案写了 Obsidian（带括号说明）：从库根找得到");
 });

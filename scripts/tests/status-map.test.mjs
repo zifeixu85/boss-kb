@@ -45,7 +45,7 @@ test('新建空库和带旧叫法的 --focus 都只生成阶段右值', (t) => {
   for (const focus of [undefined, '客户|10-客户|方案中=在谈；合作中=合作中；流失=已结束', '学员|11-学员|报名=未开始；在读=进行中；结业=已结束']) {
     const root = temp(t);
     runInitNew(root, { how: '空', date: '2026-11-30', ...(focus ? { focus } : {}) });
-    const text = readFileSync(join(root, '知识库档案.md'), 'utf8');
+    const text = readFileSync(join(root, 'AGENTS.md'), 'utf8');
     for (const row of sectionTable(text, '我关注的').rows) for (const v of Object.values(parseStatusMap(row[6]))) assert.ok(PHASES.includes(v), `${row[0]}: ${v}`);
     assert.deepEqual(readMapping(root).warnings, []);
   }

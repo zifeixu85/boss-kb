@@ -3,6 +3,7 @@
 // 有原件清单（接入时 init 建的）就逐份比对老板原有的文件。用法见 USAGE，或 node check.mjs --help。
 // 不改任何文件。跳过 工作台/、隐藏文件夹（含 .obsidian/、.trash/）、node_modules、标“不读”的文件夹。退出码：0 没有错误，1 有错误或参数不对，2 文件夹不存在。
 // 分成几份：check-rules.mjs（共用的规则和提示）、check-entry.mjs（入口）、check-files.mjs（文件夹和每份文件）、check-stage.mjs（--stage 和体检结论）。
+import { resolveRegistration } from "./registration.mjs";
 import { existsSync } from "node:fs";
 import { join, resolve, basename } from "node:path";
 import { isMainModule, runCli, LAYER_IDS, RAW_LAYERS, MARK_START, MANIFEST, EDITOR_FIELD, OBSIDIAN,
@@ -110,7 +111,7 @@ export function checkKnowledgeBase(rootArg, { forbid = [], stage = null } = {}) 
   const agentsPath = join(root, "AGENTS.md");
   const agentsText = existsSync(agentsPath) ? read(agentsPath).replace(/\r\n/g, "\n").replace(/^﻿/, "") : "";
   const v1Index = join(root, "知识库说明.md");
-  if (existsSync(v1Index) && !MARK_START.test(agentsText)) {
+  if (existsSync(v1Index) && !MARK_START.test(agentsText) && resolveRegistration(root).path !== "AGENTS.md") {
     const fm = parseFrontmatter(read(v1Index)) || {};
     return {
       root, format: fm["格式"] || "老板知识库/1",

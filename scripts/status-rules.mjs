@@ -65,7 +65,8 @@ export function normalizeStatusMap(type, cell, location = `“我关注的”中
 }
 
 /** 提示落到实际档案和物理行号；兼容 BOM、CRLF、旧档案路径，代码块里的例子不算。 */
-export function statusMapLocation(text, type, profile = "知识库档案.md") {
+export function statusMapLocation(text, type, profile = "AGENTS.md") {
+  if (profile === "AGENTS.md") profile += " 登记正文";
   let inFocus = false, fence = false;
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {

@@ -1,4 +1,5 @@
 // 体检的入口检查：AGENTS.md 的知识库标记段、工作台段、行数和大小、地图位置、路由路径；CLAUDE.md 只放 @AGENTS.md（check.mjs 用）。只读。
+import { registrationSection } from "./registration.mjs";
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENTS_MAX_BYTES, MARK_START, V1_MARK, WORKBENCH_START, WORKBENCH_END, read, unique, routePaths, blockPaths } from "./lib.mjs";
@@ -9,11 +10,15 @@ export const TITLE_LIKE = /^(?:\s*|#{1,6}\s.*|>.*)$/;
 export const sizeWarning = (text) => `AGENTS.md 有 ${Buffer.byteLength(text)} 字节，超过 ${AGENTS_MAX_BYTES / 1024} KB（Codex 读入口文件连全局规则一共只读 32 KiB，超了后面的会被截掉）：先把知识库那段的“文件开头”一节换成一句“开头格式见 01-AI协作/README.md”，再把“怎么写”里的细则挪进 01-AI协作/README.md；地图、常见任务、怎么读、隐私不挪。工作台段太长交给 boss-workbench 精简；你自己写的部分，问过你再精简`;
 /** 入口：标记段只能有一个、要有结束；工作台段成对、在知识库段外面；旧段；行数分段算；标记位置；地图位置；路由路径（C19、C17） */
 export function checkEntry(root, agentsText, { structure, layout, onManifest, deferred }, errors, warnings) {
+  const section = registrationSection(agentsText);
+  const bytes = Buffer.byteLength(agentsText);
+  const sizeNote = bytes > AGENTS_MAX_BYTES ? sizeWarning(agentsText) : null;
+  if (section && !section.problem) agentsText = agentsText.slice(0, section.start) + agentsText.slice(section.end);
   const range = managedRange(agentsText);
   if (!range) {
     if (!deferred) errors.push(NO_MARK); // 暂缓追加的（就地建图）由调用方报那一条“入口没接上”
     if (lineCount(agentsText) > 100) warnings.push(`AGENTS.md 一共 ${lineCount(agentsText)} 行，其中你原来写的有 ${lineCount(agentsText)} 行；AI 每次都会读全文，建议精简你自己写的部分`);
-    if (Buffer.byteLength(agentsText) > AGENTS_MAX_BYTES) warnings.push(sizeWarning(agentsText));
+    if (sizeNote) warnings.push(sizeNote);
     return { format: null, routes: [] };
   }
   const format = `老板知识库/${agentsText.match(MARK_START)[1]}`;
@@ -40,7 +45,7 @@ export function checkEntry(root, agentsText, { structure, layout, onManifest, de
   const total = lineCount(agentsText);
   if (managed > 90) warnings.push(`知识库 Skill 维护的那段有 ${managed} 行，超过 90 行：细则挪进 01-AI协作/README.md`);
   else if (total > 100) warnings.push(`AGENTS.md 一共 ${total} 行，其中你原来写的有 ${Math.max(0, total - managed - workbench)} 行；AI 每次都会读全文，建议精简你自己写的部分`);
-  if (Buffer.byteLength(agentsText) > AGENTS_MAX_BYTES) warnings.push(sizeWarning(agentsText));
+  if (sizeNote) warnings.push(sizeNote);
 
   // 追加在老板原有 AGENTS.md 后面的（段里的标题是“## …的知识库”）不要求在第 1 行
   const blockLines = range.text.split("\n");

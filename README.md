@@ -1,5 +1,8 @@
 # 老板知识库（boss-kb）
 
+3.2.0 · 新建知识库使用 AGENTS.md 里的登记，兼容两种旧文件。
+
+
 先读你已有的资料（飞书、钉钉、微信、电脑里的文件夹、笔记软件），给你看它读到了什么，你确认后按你实际在管的东西，整理成一个“文件夹 + Markdown”的知识库；资料里没有的才问你。Codex、Claude Code 和[老板工作台](https://github.com/zifeixu85/boss-workbench)都能读。
 
 > An Agent Skill that reads a business owner's existing material, confirms what it found, and builds a plain-folder Markdown knowledge base that Codex / Claude Code can navigate; questions only fill the gaps. Docs are in Chinese.
@@ -24,7 +27,7 @@
 ├── AGENTS.md          ← 入口：地图和规矩（CLAUDE.md 一行导入它）
 ├── index.md            总目录：每层一句话，每个对象一行
 ├── README.md            给人看的导航：这是什么、从哪开始、主要入口
-├── 知识库档案.md        登记：各样东西在哪、每类怎么认、建到哪一步
+├── AGENTS.md 里的登记        登记：各样东西在哪、每类怎么认、建到哪一步
 ├── 00-收件箱/          随手丢进来的材料
 ├── 01-关于我/          基本情况、怎么跟我说话和配合、边界
 ├── 02-项目/            一个项目一份、近期要事
@@ -79,7 +82,7 @@ git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb
 
 ## 现在的状态
 
-- 版本：3.1.3（写在 SKILL.md 开头的 metadata.version，每次发包涨：修补涨第三位，加功能涨第二位，知识库格式变了涨第一位；现在的知识库格式是 `老板知识库/3`）。作者 A梦 (ameng)，Apache-2.0，自由使用和分享，请保留署名。
+- 版本：3.2.0（写在 SKILL.md 开头的 metadata.version，每次发包涨：修补涨第三位，加功能涨第二位，知识库格式变了涨第一位；现在的知识库格式是 `老板知识库/3`）。作者 A梦 (ameng)，Apache-2.0，自由使用和分享，请保留署名。
 - 脚本只用 Node 自带功能，自动测试 406 项（规则已同步的隔离副本中 405 通过、1 跳过）：`node --test scripts/tests/*.test.mjs`。相邻工作台尚未同步时，规则逐行一致性检查会报差异，需按下文同步。
 - 用虚构老板的资料从头模拟建库，测过多轮。**真人老板、Windows、干净电脑都还没实测**；用到的问题欢迎提 issue。
 

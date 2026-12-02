@@ -1,5 +1,6 @@
 // 老板知识库（boss-kb）里“在别的项目里读写知识库”这部分脚本（install.mjs、find_kb.mjs）共用的常量和小工具。
 // 原来是 boss-kb-access 的 lib.mjs，2026-10-11 并进 boss-kb。只用 Node 自带模块（Node 18 以上），Mac 和 Windows 都能跑。
+import { resolveRegistration } from "./registration.mjs";
 import { existsSync, statSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, dirname, parse, sep, isAbsolute, relative, basename } from "node:path";
@@ -168,17 +169,20 @@ export function normalizeInputPath(raw, base) {
 
 /** 根目录有一份登记过的档案（知识库档案.md，里面有“位置”或“我关注的”表）：老板自己的结构，按登记读 */
 function hasListedProfile(dir) {
-  if (!isFile(join(dir, ROOT_PROFILE))) return false;
-  try { return readMapping(dir).listed; } catch { return false; }
+
+  try { const m = readMapping(dir); return !m.old && m.listed; } catch { return false; }
 }
 
 /** 看一个文件夹是不是老板知识库：v2（AGENTS.md 有维护标记）、mapped（根目录有登记过的档案，按对照表读）、v1（知识库说明.md）、只有 AGENTS.md、都不是。 */
 export function detectKb(dir) {
   const agents = join(dir, "AGENTS.md");
+  const source = resolveRegistration(dir);
+  if (source.path === "AGENTS.md" && !source.old && readMapping(dir, source).listed) return { kind: "mapped", entry: "AGENTS.md" };
   if (isFile(agents)) {
     const m = readText(agents).match(KB_MARK);
     if (m) return { kind: "v2", entry: "AGENTS.md", version: Number(m[1]) };
   }
+  if (source.old) return { kind: "v2", entry: isFile(agents) ? "AGENTS.md" : source.path, version: 2 };
   const v1 = join(dir, V1_FILE);
   if (isFile(v1)) return { kind: "v1", entry: V1_FILE, marked: V1_MARK.test(readText(v1)) };
   if (hasListedProfile(dir)) return { kind: "mapped", entry: isFile(agents) ? "AGENTS.md" : ROOT_PROFILE };
@@ -400,10 +404,10 @@ export function insideKb(root, rel) {
 export function resolveLayout(root) {
   const layers = Object.fromEntries(FIXED_LAYERS.map((id) => [id, id]));
   const out = { layers, modules: [], readOnly: [], noRead: [], ignored: [], structure: "标准", sample: false, editor: "plain", profile: false };
-  const profile = join(root, PROFILE_PATH);
-  if (!isFile(profile)) return out;
+  const source = resolveRegistration(root);
+  if (!source.path) return out;
   out.profile = true;
-  const text = readText(profile);
+  const text = source.text;
   const fm = text.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/);
   const st = fm && fm[1].match(/^结构:\s*(.+)$/m);
   if (st) out.structure = st[1].trim();

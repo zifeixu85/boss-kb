@@ -43,7 +43,7 @@ test('新库三条路都带根导航，按实际关注类型和报告位置带�
     write(root, '助理/花名册.md', '# 花名册\n');
     runInitNew(root, { how, focus: '学员|11-学员|在读=进行中', date: '2026-12-09' });
     const text = read(root, 'README.md');
-    for (const s of ['从哪开始', '01-关于我', '02-项目', '11-学员', '99-原始材料', '[报告](报告)', 'AGENTS.md', '知识库档案.md']) assert.ok(text.includes(s), s);
+    for (const s of ['从哪开始', '01-关于我', '02-项目', '11-学员', '99-原始材料', '[报告](报告)', 'AGENTS.md', '知识库登记']) assert.ok(text.includes(s), s);
     assert.ok(!text.includes('[['), '根导航用普通链接，指文件夹也不会被检查报成断链');
     assert.doesNotMatch(text, /10-客户|状态对照|\| 是什么 \| 在哪 \|/);
     assert.deepEqual(checkKnowledgeBase(root).errors, []);
@@ -87,9 +87,12 @@ test('自动摸底认全局里的关于我、正文状态、当前情况和同�
 
 test('确认后补齐四个项目开头，名称与阶段对上，25 份原文件正文一个字不变', () => {
   const root = copy(); const before = snapshot(root); register(root);
-  for (const [r, text] of Object.entries(before)) assert.equal(bodyOf(read(root, r)), bodyOf(text), r);
-  assert.deepEqual(Object.keys(snapshot(root)).filter((r) => !(r in before)).sort(), ['报告/README.md', '报告/周报/README.md', '报告/日报/README.md', '收件箱/README.md', '知识库档案.md']);
-  assert.doesNotMatch(read(root, '知识库档案.md'), /正文\//);
+  for (const [r, text] of Object.entries(before)) {
+    if (r === "AGENTS.md") assert.ok(read(root, r).startsWith(text));
+    else assert.equal(bodyOf(read(root, r)), bodyOf(text), r);
+  }
+  assert.deepEqual(Object.keys(snapshot(root)).filter((r) => !(r in before)).sort(), ['报告/README.md', '报告/周报/README.md', '报告/日报/README.md', '收件箱/README.md']);
+  assert.doesNotMatch(read(root, 'AGENTS.md'), /正文\//);
   const m = readMapping(root); assert.deepEqual(m.problems, []);
   const c = m.classes[0]; const objects = listObjects(root, c);
   assert.deepEqual(Object.fromEntries(objects.map((o) => [o.name, o.status])), {
@@ -223,7 +226,7 @@ test('没有唯一正文状态的列为拿不准，整份不写；--set 后补�
     const backup = temp(); apply(p, { map: false, accept: new Set(['补状态-项目']), backupRoot: backup });
     assert.equal(read(root, rel), before, '状态不明时连其他开头字段也不写');
     const file = join(temp(), '草案.json'); writeFileSync(file, JSON.stringify(draft(root)));
-    const cli = spawnSync(process.execPath, [join(here, '../upgrade.mjs'), root, '--plan', file, '--write', '--no-map', '--accept', '补状态-项目', '--set', '预约家电检修=进行中', '--backup-root', temp()], { encoding: 'utf8' });
+    const cli = spawnSync(process.execPath, [join(here, '../upgrade.mjs'), root, '--plan', file, '--write', '--registration-only', '--accept', '补状态-项目', '--set', '预约家电检修=进行中', '--backup-root', temp()], { encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stdout + cli.stderr);
     assert.equal(bodyOf(read(root, rel)), before);
     assert.equal(listObjects(root, readMapping(root).classes[0]).find((o) => o.rel === rel).status, '进行中');
@@ -234,15 +237,19 @@ test('只预览、或只写登记不接受补状态，都不改对象；旧正�
   const root = copy(); const before = snapshot(root); const p = finalize(draft(root));
   assert.deepEqual(snapshot(root), before);
   const result = apply(p, { map: false, backupRoot: temp() });
-  for (const [r, text] of Object.entries(before)) assert.equal(read(root, r), text);
-  write(root, '知识库档案.md', read(root, '知识库档案.md').replace('| 状态 |', '| 正文/当前情况/状态 |'));
+  for (const [r, text] of Object.entries(before)) {
+    if (r === "AGENTS.md") assert.ok(read(root, r).startsWith(text));
+    else assert.equal(read(root, r), text);
+  }
+  write(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('| 状态 |', '| 正文/当前情况/状态 |'));
   const errors = checkKnowledgeBase(root).errors.join('\n');
   assert.match(errors, /要升级：请补开头字段/); assert.match(errors, /检查一下我的知识库/);
   assert.ok(listObjects(root, readMapping(root).classes[0]).every((o) => o.status === '没标'));
   const upgraded = finalize(scan(root));
   const done = apply(upgraded, { map: false, accept: new Set(['补状态-项目']), backupRoot: temp() });
-  assert.doesNotMatch(read(root, '知识库档案.md'), /正文\//);
+  assert.doesNotMatch(read(root, 'AGENTS.md'), /正文\//);
   for (const [r, text] of Object.entries(before)) {
+    if (r === "AGENTS.md") { assert.ok(read(root, r).startsWith(text)); continue; }
     assert.equal(bodyOf(read(root, r)), bodyOf(text));
     if (read(root, r) !== text) assert.equal(read(done.backupDir, r), text, '原文先备份');
   }
@@ -283,7 +290,7 @@ test('动态和标准独立往来同样可写，照原排法追加，未登记�
     assert.equal(read(root, rel).replace(addition + '\n\n', ''), before);
     const c = readMapping(root).classes[0];
     assert.match(readObjectSections(root, rel.replace('动态.md', 'README.md'), c).往来记录.text, /新往来/);
-    write(root, '知识库档案.md', read(root, '知识库档案.md').replace('| 可写 | 是 |', '| 可写 | 否 |'));
+    write(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('| 可写 | 是 |', '| 可写 | 否 |'));
     assert.equal(can(root, rel).ok, false);
   }
   const root = temp(); runInitNew(root, { how: '空' });
@@ -317,7 +324,7 @@ test('根目录只准登记明确的顶层，外置小节不越目录也不跟�
 
 test('根目录认法仍检查收件箱和后备往来重叠', () => {
   const root = copy(); register(root);
-  write(root, '知识库档案.md', read(root, '知识库档案.md').replace('| 收件箱 | 收件箱 |', '| 收件箱 | 工作/收件箱 |'));
+  write(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('| 收件箱 | 收件箱 |', '| 收件箱 | 工作/收件箱 |'));
   assert.ok(readMapping(root).problems.some((x) => /收件箱.*叠在一起/.test(x)));
 });
 

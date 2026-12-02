@@ -1044,7 +1044,8 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   }
   const profAbs = join(root, plan.profileTarget);
   const strict = (rel) => { try { if (!realInside(root, join(root, rel))) throw new Error("链接不在知识库里面"); return readRuleText(join(root, rel)); } catch (e) { throw new Error(`${rel}：${e.message}`); } };
-  const source = resolveRegistration(root, strict);
+  const originals = new Map(legacyProfiles(root).map(path => [path, strict(path)]));
+  const source = resolveRegistration(root, path => originals.get(path) ?? strict(path));
   const before = source.path ? source.text : null;
   const agents = isFile(profAbs) ? strict("AGENTS.md") : "";
   const layout = checkLayout(root);
@@ -1100,12 +1101,15 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
     try {
       mkdirSync(t.op === "mkdir" ? abs : dirname(abs), { recursive: true });
       if (t.op === "write") {
-        if (t.path === "AGENTS.md" && (isFile(abs) ? strict(t.path) : "") !== agents) throw new Error("AGENTS.md 已改变，请重新检查");
+        if (t.path === "AGENTS.md") {
+          if ((isFile(abs) ? strict(t.path) : "") !== agents) throw new Error("AGENTS.md 已改变，请重新检查");
+          for (const [path, original] of originals) if (strict(path) !== original) throw new Error(path + " 已改变，请重新检查");
+        }
         writeTextAtomic(abs, t.text);
       }
       if (t.op === "archive") {
         const saved = join(backupDir, t.path);
-        if ((t.path === source.path && strict(t.path) !== before) || !readFileSync(abs).equals(readFileSync(saved))) throw new Error("旧登记已改变，请重新检查");
+        if (strict(t.path) !== originals.get(t.path) || !readFileSync(abs).equals(readFileSync(saved))) throw new Error("旧登记已改变，请重新检查");
         unlinkSync(abs);
       }
     } catch (e) {

@@ -263,7 +263,7 @@ export function isOldSkeleton(root) {
 
 function refuse(root) {
   if (isOldSkeleton(root)) return "这个文件夹已经是按以前的九层骨架建的知识库：接着用就行；要接工作台，说“检查一下我的知识库”。";
-  if (resolveRegistration(root).path && !isNewSkeleton(root)) return `这个文件夹里已经有一份“${ROOT_PROFILE}”，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
+  if (resolveRegistration(root).path && !isNewSkeleton(root)) return `这个文件夹里已经有知识库登记，不是新骨架写的：不在这里建。要登记你原有的结构，说“检查一下我的知识库”。`;
   return null;
 }
 

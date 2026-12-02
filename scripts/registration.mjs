@@ -64,6 +64,27 @@ function readInside(root, rel) {
   return readFileSync(file, 'utf8')
 }
 
+// Some v3 profiles were added alongside a v2 folder map. Keep its access
+// restrictions when reading or migrating the two legacy files together.
+function retainLegacyScope(profile, earlier) {
+  const directorySection = /^## 目录对应[^\n]*\n(?:(?!^#{1,2} )[^\n]*(?:\n|$))*/m
+  const scope = earlier.match(directorySection)?.[0] || ''
+  const rows = scope.split(/\r?\n/).filter(line => /^\s*\|[^|]*(?:不读|只读)[^|]*\|/.test(line))
+  if (!rows.length) return profile
+  const current = profile.match(directorySection)
+  const existing = new Set((current?.[0] || '').split(/\r?\n/).map(line => line.trim()))
+  const extra = rows.filter(row => !existing.has(row.trim()))
+  if (!extra.length) return profile
+  const header = '| 层 | 实际位置 | 说明 |\n|---|---|---|'
+  if (!current) return profile.trimEnd() + '\n\n## 目录对应\n' + header + '\n' + extra.join('\n') + '\n'
+  const body = current[0]
+  const table = /^\s*\|[^\n]*实际位置[^\n]*\n(?:[ \t]*\|[^\n]*(?:\n|$))+/m.exec(body)
+  const section = table
+    ? body.slice(0, table.index + table[0].trimEnd().length) + '\n' + extra.join('\n') + body.slice(table.index + table[0].trimEnd().length)
+    : body.trimEnd() + '\n' + header + '\n' + extra.join('\n') + '\n\n'
+  return profile.slice(0, current.index) + section + profile.slice(current.index + body.length)
+}
+
 export function resolveRegistration(root, read = p => readInside(root, p)) {
   const agents = join(root, AGENTS)
   const section = existsSync(agents) && statSync(agents).isFile() ? registrationSection(read(AGENTS)) : null
@@ -75,6 +96,10 @@ export function resolveRegistration(root, read = p => readInside(root, p)) {
     if (legacy.length) warnings.push('AGENTS.md 里的登记已生效，单独那份可以收掉。')
     return { path: AGENTS, text: section.text, old: section.old, warnings }
   }
-  if (legacy.length) return { path: legacy[0], text: read(legacy[0]), old: legacy[0] === OLD_PROFILE, warnings }
+  if (legacy.length) {
+    const primary = read(legacy[0])
+    const text = legacy.length === 2 ? retainLegacyScope(primary, read(OLD_PROFILE)) : primary
+    return { path: legacy[0], text, old: legacy[0] === OLD_PROFILE, warnings }
+  }
   return { path: null, text: '', old: false, warnings }
 }

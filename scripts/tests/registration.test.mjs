@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { START, END, putRegistration, resolveRegistration, ROOT_PROFILE } from '../registration.mjs'
+import { resolveLayout } from '../lib.mjs'
 import { runInitNew } from '../init-new.mjs'
 import { scan, finalize, apply, report } from '../upgrade.mjs'
 import { readMapping, sectionTable } from '../mapping.mjs'
@@ -85,4 +86,22 @@ test('规则里的 Markdown 示例不充当登记边界', t => {
   assert.ok(entry.startsWith(example))
   writeFileSync(join(root, 'AGENTS.md'), entry)
   assert.equal(resolveRegistration(root).text, oldText)
+})
+
+test('两个旧文件并存，根登记生效，更早的只读与不读范围在升级前后均保留', t => {
+  const root = temp(t), backupRoot = temp(t)
+  const heading = '\n## 目录对应\n| 层 | 实际位置 | 说明 |\n|---|---|---|\n'
+  const primary = oldText + heading + '| 原有·只读 | 老材料 | 保留 |\n\n## 下一段\n原文\n'
+  const earlier = heading + '| 原有·不读 | 私事 | 保留 |\n'
+  mkdirSync(join(root, '01-AI协作'))
+  writeFileSync(join(root, ROOT_PROFILE), primary)
+  writeFileSync(join(root, '01-AI协作/建库档案.md'), earlier)
+  assert.deepEqual(resolveLayout(root).excluded, ['私事'])
+  assert.deepEqual(resolveLayout(root).readonly, ['老材料'])
+  const { backupDir } = apply(finalize(scan(root)), { backupRoot })
+  assert.equal(readFileSync(join(backupDir, ROOT_PROFILE), 'utf8'), primary)
+  assert.equal(readFileSync(join(backupDir, '01-AI协作/建库档案.md'), 'utf8'), earlier)
+  assert.deepEqual(resolveLayout(root).excluded, ['私事'])
+  assert.deepEqual(resolveLayout(root).readonly, ['老材料'])
+  assert.match(resolveRegistration(root).text, /## 下一段\n原文/)
 })

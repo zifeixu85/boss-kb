@@ -1865,7 +1865,7 @@ test("C77 云盘：路径在 iCloud、OneDrive 里算同步；在“文稿”里
 
 // ───────────── 第五轮 ─────────────
 
-const ENTRY_DEFERRED = "入口没接上：AGENTS.md 里还没有知识库那一段（老板暂缓追加）。不接上，Codex 和工作台都读不到这张地图；老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按建库档案里的目录对应补上地图）";
+const ENTRY_DEFERRED = "入口没接上：AGENTS.md 里还没有知识库那一段（老板暂缓追加）。不接上，Codex 和工作台都读不到这张地图；老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按登记里的目录对应补上地图）";
 const NO_MARK = "AGENTS.md 缺少维护标记 <!-- 老板知识库 v2｜本段由知识库 Skill 维护… -->";
 
 /** 就地建图收尾要补的：画像、最关心、接入清单、真实任务、接入采访、必读四份、建库快照里的张总 */
@@ -2171,11 +2171,11 @@ test("R6-1 已有目录对应时，传了和表里不一致的 --map / --readonl
   mkdirSync(join(root, "笔记"));
   const before = hashTree(root);
   for (const opts of [{ map: { "04-客户": "报价" } }, { map: { "04-客户": "客户资料", "06-项目": "笔记" } }, { readonly: ["笔记"] }, { readonly: [] }, { exclude: ["笔记"] }]) {
-    assert.throws(() => runInit(root, { date: "2026-10-21", updateAgents: true, ...opts }), /^Error: 和建库档案的目录对应不一致：/, JSON.stringify(opts));
+    assert.throws(() => runInit(root, { date: "2026-10-21", updateAgents: true, ...opts }), /^Error: 和登记里的目录对应不一致：/, JSON.stringify(opts));
   }
   const run = cli("init.mjs", root, "--update-agents", "--readonly", "笔记", "--date", "2026-10-21");
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /^和建库档案的目录对应不一致：.*--readonly/);
+  assert.match(run.stderr, /^和登记里的目录对应不一致：.*--readonly/);
   assert.match(run.stderr, /还什么都没写/);
   assert.deepEqual(hashTree(root), before, "不一致时不写任何东西");
   const same = runInit(root, { date: "2026-10-21", updateAgents: true, map: { "04-客户": "客户资料/" }, readonly: ["报价"], dryRun: true });
@@ -2189,7 +2189,7 @@ test("R6-1 入口提示：init 和体检都说“在知识库里再跑一次 ini
   write(root, "客户资料/张总.md", "张总");
   write(root, "AGENTS.md", "# 我原来的规矩\n");
   const out = runInit(root, { date: "2026-10-20", map: { "04-客户": "客户资料" } });
-  assert.ok(out.notes.some((n) => n.includes("没动它") && n.includes("老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按建库档案里的目录对应补上地图）")), out.notes.join("\n"));
+  assert.ok(out.notes.some((n) => n.includes("没动它") && n.includes("老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按登记里的目录对应补上地图）")), out.notes.join("\n"));
   assert.ok(checkKnowledgeBase(root).errors.includes(ENTRY_DEFERRED));
   const std = tmp();
   write(std, "AGENTS.md", "# 我原来的规矩\n");

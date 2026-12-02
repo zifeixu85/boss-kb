@@ -39,7 +39,7 @@ export const mustReadPath = (layout, id, name) => `${id === "01-AI协作" ? id :
 
 // ───── 入口没接上（工作台能不能跑也看它） ─────
 /** 就地建图、老板原有的 AGENTS.md 还没追加知识库那一段：只报这一条（CLAUDE.md 没有 @AGENTS.md 也算在里面） */
-export const ENTRY_DEFERRED = "入口没接上：AGENTS.md 里还没有知识库那一段（老板暂缓追加）。不接上，Codex 和工作台都读不到这张地图；老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按建库档案里的目录对应补上地图）";
+export const ENTRY_DEFERRED = "入口没接上：AGENTS.md 里还没有知识库那一段（老板暂缓追加）。不接上，Codex 和工作台都读不到这张地图；老板同意后，在知识库里再跑一次 init.mjs --update-agents（会按登记里的目录对应补上地图）";
 /** 标记段已经在、建库档案还写着“入口: 暂缓” */
 export const ENTRY_DONE = "入口已经接上了，建库档案里的‘入口: 暂缓’可以删掉";
 /** 类型画像、老板最关心下面全是 AI 推断（或老板说以后再说）时，结论行后面加的那一句 */

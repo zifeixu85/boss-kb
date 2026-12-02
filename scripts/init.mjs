@@ -643,7 +643,7 @@ export function planInit(rootArg, opts = {}) {
   if (saved) {
     const diffs = mappingDiffs(saved, opts);
     if (diffs.length) {
-      throw new Error(`和建库档案的目录对应不一致：${diffs.join("；")}。不带 --map / --readonly / --exclude 再跑一次，就按建库档案的目录对应来；真要改对应，先改建库档案的“目录对应”表（老板确认后）。还什么都没写。`);
+      throw new Error(`和登记里的目录对应不一致：${diffs.join("；")}。不带 --map / --readonly / --exclude 再跑一次，就按建库档案的目录对应来；真要改对应，先改登记里的“目录对应”表（老板确认后）。还什么都没写。`);
     }
     opts = { ...opts, map: opts.map ?? saved.map, readonly: opts.readonly ?? saved.readonly, exclude: opts.exclude ?? saved.exclude };
   }
@@ -710,7 +710,7 @@ export function planInit(rootArg, opts = {}) {
       actions.push({ kind: "append", path: "AGENTS.md", content: `\n\n${agentsBlock({ ...blockOpts, appended: true })}\n${own}` });
     } else {
       connected = false;
-      notes.push(`AGENTS.md 已经存在且没有老板知识库标记段：没动它。入口没接上：${reconnect}${mapped ? "（会按建库档案里的目录对应补上地图）" : ""}`);
+      notes.push(`AGENTS.md 已经存在且没有老板知识库标记段：没动它。入口没接上：${reconnect}${mapped ? "（会按登记里的目录对应补上地图）" : ""}`);
     }
   }
 

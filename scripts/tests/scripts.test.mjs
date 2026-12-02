@@ -600,6 +600,87 @@ test("体检命令行：有错误退出码 1，文件夹不存在退出码 2，�
   rmSync(root, { recursive: true });
 });
 
+for (const [fixture, structure] of [["事项文件夹写法", "手册结构"], ["事项最小骨架", "手册结构"], ["升级-自定义", "自有结构"]]) {
+  test(`体检命令行：未登记的${fixture}在各阶段都提示如何接入`, () => {
+    const root = join(SCRIPTS, "tests", "fixtures", fixture);
+    for (const stage of [null, "quick", "connect"]) {
+      const args = stage ? ["--stage", stage] : [];
+      const run = cli("check.mjs", root, ...args);
+      assert.equal(run.status, 0, run.stderr);
+      const result = JSON.parse(run.stdout);
+      assert.equal(result.registered, false);
+      assert.equal(result.structure, structure);
+      assert.deepEqual(result.errors, []);
+      assert.deepEqual(result.warnings, []);
+      assert.match(result.next, /还没登记。说“检查一下我的知识库”/);
+      if (stage) {
+        const brief = cli("check.mjs", root, ...args, "--brief");
+        assert.equal(brief.status, 0);
+        assert.equal(brief.stdout.trim(), `体检结论：${result.next}`);
+      }
+    }
+  });
+}
+
+test("体检：空目录和只有零散文件时提示建库", t => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true }));
+  for (const loose of [false, true]) {
+    if (loose) write(root, "然姐的随手记.md", "山野小铺周五盘点。");
+    for (const stage of [null, "quick", "connect"]) {
+      const result = checkKnowledgeBase(root, { stage });
+      assert.equal(result.registered, false);
+      assert.equal(result.structure, "还没建库");
+      assert.match(result.next, /帮我建知识库/);
+      assert.deepEqual(result.errors, []);
+    }
+  }
+});
+
+test("体检：单有旧维护标记或仅剩一层，也按九层检查缺项", t => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true }));
+  for (const signal of ["标记", "编号层"]) {
+    if (signal === "标记") write(root, "AGENTS.md", MARK_START_TEXT);
+    else {
+      rmSync(join(root, "AGENTS.md"));
+      mkdirSync(join(root, "06-项目"));
+    }
+    const run = cli("check.mjs", root, "--stage", "quick");
+    assert.equal(run.status, 1);
+    const result = JSON.parse(run.stdout);
+    assert.equal(result.structure, "标准");
+    assert.ok(result.errors.includes("缺少固定层：04-客户/"));
+  }
+});
+
+test("体检：已登记手册库按登记查，缺失登记位置仍会报出", t => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true }));
+  runInitNew(root);
+  const run = () => checkKnowledgeBase(root, { stage: "quick" });
+  const result = run();
+  assert.equal(result.format, "按登记读");
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.conclusion);
+  rmSync(join(root, "工作"), { recursive: true });
+  assert.ok(run().errors.some(e => e.includes("工作") && e.includes("现在没有")));
+});
+
+test("体检：登记标记或表头损坏时指出具体位置", t => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true }));
+  for (const [body, problem] of [
+    ["<!-- boss-kb:registration:start -->", /标记不完整/],
+    ["<!-- boss-kb:registration:start -->\n## 位置\n| 项目 | 错列 |\n|---|---|\n| 关于我 | 全局 |\n<!-- boss-kb:registration:end -->", /位置.*表头/],
+  ]) {
+    write(root, "AGENTS.md", body);
+    const result = checkKnowledgeBase(root, { stage: "quick" });
+    assert.equal(result.structure, "登记待修复");
+    assert.match(result.errors[0], problem);
+  }
+});
+
 test("索引：只补漏的行，追加到表的最后，不删不改已有行；链接不编码", () => {
   const root = tmp();
   runInit(root, { date: "2026-10-20" });

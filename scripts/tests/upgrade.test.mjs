@@ -631,7 +631,7 @@ const NO_ENV = { CODEX_HOME: join(tmpdir(), "boss-kb-没有这个-codex"), CLAUD
 const find = (root, cwd = tmpdir()) => findKb({ kb: root, cwd }, NO_ENV);
 const can = (root, rel) => checkWrite(find(root), join(root, rel));
 
-test("认对照表：没登记过的自定义文件夹，认库、找库、体检都和以前一样", () => {
+test("认对照表：自定义文件夹仍需登记才能跨库使用，体检引导升级检查", () => {
   const root = FIX("自定义");
   assert.equal(detectKb(root).kind, "agents");
   const r = find(root);
@@ -640,7 +640,10 @@ test("认对照表：没登记过的自定义文件夹，认库、找库、体�
   assert.equal(checkWrite(r, join(root, "00-临时方案草稿/a.md")).ok, false);
   const c = checkKnowledgeBase(root);
   assert.equal(c.format, null);
-  assert.ok(c.errors.some((e) => e.includes("缺少固定层：04-客户/")));
+  assert.deepEqual(c.errors, []);
+  assert.equal(c.registered, false);
+  assert.equal(c.structure, "自有结构");
+  assert.match(c.next, /检查一下我的知识库/);
 });
 
 test("认对照表：登记过以后认成“按登记读的知识库”，从子文件夹往上也找得到，安装时不用再说“就用这个文件夹”", () => {

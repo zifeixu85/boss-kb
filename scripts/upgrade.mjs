@@ -168,7 +168,7 @@ const SECTION_SYNONYM = {
 const DATED = /^\d{4}[-./年]\d{1,2}/;
 
 /** 列出知识库里的文件夹（到第 depth 层）：相对路径、层数。跳过点开头的、工作台、老板登记“不读”的 */
-function listDirs(root, depth, noRead) {
+function listDirs(root, depth, noRead, start = "") {
   const out = [];
   const blocked = (rel) => noRead.some((d) => rel.toLowerCase() === d.toLowerCase() || rel.toLowerCase().startsWith(`${d.toLowerCase()}/`));
   const walk = (rel, level) => {
@@ -182,8 +182,19 @@ function listDirs(root, depth, noRead) {
       if (level < depth) walk(r, level + 1);
     }
   };
-  walk("", 1);
+  walk(start, 1);
   return out;
+}
+
+/** 登记前的体检只辨认目录，不读事项正文。没有全局层时，也认工作目录下的事项写法。 */
+export function unregisteredStructure(root, noRead = []) {
+  const dirs = listDirs(root, 1, noRead);
+  if (!dirs.length) return "还没建库";
+  if (dirs.some(d => d.rel === "工作")) {
+    if (findAnchor(dirs)) return "手册结构";
+    if (listDirs(root, 2, noRead, "工作").some(d => itemFolder(root, d.rel))) return "手册结构";
+  }
+  return "自有结构";
 }
 
 /** 文件夹里的 .md（到第 depth 层）：相对这个文件夹的路径 */

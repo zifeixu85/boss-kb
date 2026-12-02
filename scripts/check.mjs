@@ -4,6 +4,7 @@
 // 不改任何文件。跳过 工作台/、隐藏文件夹（含 .obsidian/、.trash/）、node_modules、标“不读”的文件夹。退出码：0 没有错误，1 有错误或参数不对，2 文件夹不存在。
 // 分成几份：check-rules.mjs（共用的规则和提示）、check-entry.mjs（入口）、check-files.mjs（文件夹和每份文件）、check-stage.mjs（--stage 和体检结论）。
 import { resolveRegistration } from "./registration.mjs";
+import { readMapping } from "./mapping.mjs";
 import { existsSync } from "node:fs";
 import { join, resolve, basename } from "node:path";
 import { isMainModule, runCli, LAYER_IDS, RAW_LAYERS, MARK_START, MANIFEST, EDITOR_FIELD, OBSIDIAN,
@@ -16,6 +17,7 @@ import { checkEntry, checkClaude } from "./check-entry.mjs";
 import { checkSnapshot, checkOriginals, checkBrand, indexedProducts, checkReadmes, checkOtherFiles, scanFiles } from "./check-files.mjs";
 import { stageCheck, buildSummary, summaryLine } from "./check-stage.mjs";
 import { isMappedKb, checkMapped } from "./check-mapped.mjs";
+import { TRIGGER, unregisteredStructure } from "./upgrade.mjs";
 
 export { ENTRY_DEFERRED, INFERRED_NOTE, summaryLine };
 export const STAGES = ["quick", "connect"];
@@ -27,7 +29,8 @@ export const USAGE = `用法：node check.mjs <知识库根目录> [--stage quic
   --forbid 词1,词2  这些词出现就报错（比如对外发布前不能出现的客户名）
   -h, --help        显示这段说明
 也可以写成 --stage=quick、--forbid=词1,词2。只读，不改任何文件。
-带 --stage 时，结果里多一个 summary（体检结论），“体检结论：……”那一行人话也打在 stderr。
+带 --stage 时，九层库的结论在 summary，新骨架建库收尾的结论在 conclusion，未登记目录的下一步在 next。
+未登记的手册库或自有库给出升级检查的下一步；空目录或只有零散文件时提示建库。两种情况都退出 0。
 退出码：0 没有错误，1 有错误或参数不对，2 文件夹不存在。`;
 
 /** 入口（AGENTS.md、CLAUDE.md、上级目录的规则文件）。返回 checkEntry 的结果，加上工作台能不能跑要看的 entryGap */
@@ -111,7 +114,8 @@ export function checkKnowledgeBase(rootArg, { forbid = [], stage = null } = {}) 
   const agentsPath = join(root, "AGENTS.md");
   const agentsText = existsSync(agentsPath) ? read(agentsPath).replace(/\r\n/g, "\n").replace(/^﻿/, "") : "";
   const v1Index = join(root, "知识库说明.md");
-  if (existsSync(v1Index) && !MARK_START.test(agentsText) && resolveRegistration(root).path !== "AGENTS.md") {
+  const registration = resolveRegistration(root);
+  if (existsSync(v1Index) && !MARK_START.test(agentsText) && registration.path !== "AGENTS.md") {
     const fm = parseFrontmatter(read(v1Index)) || {};
     return {
       root, format: fm["格式"] || "老板知识库/1",
@@ -124,6 +128,17 @@ export function checkKnowledgeBase(rootArg, { forbid = [], stage = null } = {}) 
   if (isMappedKb(root, agentsText, MARK_START)) return checkMapped(root, agentsText, { forbid, stage });
 
   const { layout, structure, profile, readonly, noread, excluded, originals, sample, obsidian } = resolveLayout(root);
+  if (!registration.old && !MARK_START.test(agentsText) && !LAYER_IDS.some(id => isDir(join(root, id)))) {
+    // 没有有效登记时，仍保留解析器发现的残缺标记或坏表头，让人能修复已有登记。
+    const problems = registration.path ? readMapping(root, registration).problems : registration.warnings;
+    if (problems.length) return { root, format: null, structure: "登记待修复", errors: problems, warnings, stats: {},
+      conclusion: problems.join(" ") };
+    const kind = unregisteredStructure(root, [...excluded, ...noread]);
+    const next = kind === "还没建库" ? "这个文件夹还没建库。想从这里开始，可以说“帮我建知识库”。"
+      : `这份知识库还没登记。说“${TRIGGER}”，我先看一遍再告诉你怎么接上。`;
+    return { root, format: null, registered: false, structure: kind, ...(stage ? { stage } : {}),
+      next, errors, warnings: registration.warnings, stats: {} };
+  }
   const manifestPath = join(root, MANIFEST);
   const manifest = existsSync(manifestPath) ? parseManifest(read(manifestPath)) : null;
   const onManifest = new Set((manifest || []).map((m) => m.path.normalize("NFC")));
@@ -228,9 +243,9 @@ if (isMainModule(import.meta.url)) {
       if (opts.brief) console.log(line);
       else console.log(JSON.stringify(result, null, 2));
       console.error(opts.brief ? result.summary.reminders.join("\n") : `${line}\n${result.summary.reminders.join("\n")}`);
-    } else if (result.conclusion) {
+    } else if (result.conclusion || (stage && result.next)) {
       if (!opts.brief) console.log(JSON.stringify(result, null, 2));
-      (opts.brief ? console.log : console.error)(`体检结论：${result.conclusion}`);
+      (opts.brief ? console.log : console.error)(`体检结论：${result.conclusion || result.next}`);
     } else if (opts.brief && result.format === "按登记读") console.log(`体检结论：这是按登记读的知识库，只按登记查：${result.errors.length ? `${result.errors.length} 处要改` : "没有要改的"}，${result.warnings.length} 条提醒。`);
     else console.log(JSON.stringify(result, null, 2));
     process.exit(code);

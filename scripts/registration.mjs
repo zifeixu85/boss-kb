@@ -47,7 +47,8 @@ export function putRegistration(agents, text, options = {}) {
   const eol = agents.includes('\r\n') ? '\r\n' : '\n'
   const old = options.old ?? section?.old
   const guide = options.guide ?? section?.guide
-  const lines = [START, HEADING, ...(old ? [OLD_LAYOUT] : []), text.replace(/\r\n/g, '\n').replace(/\n$/, ''), ...(guide ? [GUIDE, guide.replace(/\r\n/g, '\n')] : []), END]
+  const body = text.replace(/\r\n/g, '\n').replace(/^# 知识库登记[ \t]*\n+(?!$)/, '').replace(/\n$/, '');
+  const lines = [START, HEADING, ...(old ? [OLD_LAYOUT] : []), body, ...(guide ? [GUIDE, guide.replace(/\r\n/g, '\n')] : []), END]
   const block = lines.join(eol)
   if (section) return agents.slice(0, section.start) + block + agents.slice(section.end)
   return agents + (agents && !agents.endsWith('\n') ? eol : '') + (agents ? eol : '') + block + eol

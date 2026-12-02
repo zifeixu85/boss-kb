@@ -969,7 +969,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   if (optional.length) out.push("可以不答的小事", ...optional.map((x) => `- ${x}`), "");
   if (full) {
     const secs = profileSections(plan, accept);
-    out.push(`都按你说的办时，要写进 ${plan.profileTarget} 的登记${plan.profile ? "（只动这几节，别的内容不动）" : "（新建这份文件）"}：`, "");
+    out.push(`都按你说的办时，要写进 ${plan.profileTarget} 的登记${plan.profile ? "（只动这几节，别的内容不动）" : plan.hasAgents ? "（在你的 AGENTS.md 里加一段登记）" : "（新建这份文件）"}：`, "");
     for (const [t, b2] of Object.entries(secs)) out.push(`## ${t}`, "", b2, "");
     if (map) out.push(`都按你说的办时，${plan.hasAgents ? "要加进 AGENTS.md 的" : "新建的 AGENTS.md 里"}全文：`, "", agentsBlock(plan, accept), "");
   }

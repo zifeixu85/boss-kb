@@ -105,3 +105,15 @@ test('两个旧文件并存，根登记生效，更早的只读与不读范围�
   assert.deepEqual(resolveLayout(root).readonly, ['老材料'])
   assert.match(resolveRegistration(root).text, /## 下一段\n原文/)
 })
+
+test('旧登记的重复标题仍可读取，再保存时只留一个登记标题', t => {
+  const root = temp(t)
+  const body = '# 知识库登记\n\n## 位置\n| 是什么 | 在哪 |\n|---|---|\n| 关于我 | 全局 |\n'
+  const old = [START, '## 知识库登记', body, END].join('\n')
+  writeFileSync(join(root, 'AGENTS.md'), old)
+  assert.equal(readMapping(root).positions.关于我.path, '全局')
+  const updated = putRegistration(old, resolveRegistration(root).text)
+  assert.doesNotMatch(updated, /^# 知识库登记$/m)
+  writeFileSync(join(root, 'AGENTS.md'), updated)
+  assert.equal(readMapping(root).positions.关于我.path, '全局')
+})

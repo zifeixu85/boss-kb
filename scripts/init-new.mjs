@@ -77,7 +77,7 @@ export function parseFocus(raw, numbered = false) {
   return out;
 }
 
-const classLayer = (c) => ({ id: c.folder, what: `${c.type}，每个对象有独立的记录`, when: `看、跟进${c.type}时` });
+const classLayer = (c) => ({ id: c.folder, what: `${c.type}，一个一份文件（东西多的用一个文件夹）`, when: `看、跟进${c.type}时` });
 /** 这次要建的几层：固定的几层，客户（管客户才建），再加多出来的几类（11- 起） */
 function layersOf(classes, reportDir = "90-日志与报告") {
   const extra = classes.filter((c) => /^1\d-[^/]+$/.test(c.folder) && c.folder !== "10-客户").map(classLayer);
@@ -346,7 +346,7 @@ export function planInitNew(rootArg, opts = {}) {
   const layers = manual ? [
     { id: "工作", what: "按领域列出在办事项", when: "推进一件事时" },
     { id: "规范", what: "本人确认的工作标准和规则", when: "做同类工作前" },
-    ...classes.filter(c => c.folder !== "工作").map(classLayer)
+    ...classes.filter(c => c.folder !== "工作").map(c => ({ id: c.folder, what: `每个${c.type}一个文件夹，主文件是 README.md`, when: `跟进${c.type}时` }))
   ] : layersOf(classes, at("报告"));
   const ctx = { date, name: opts.name || "", shop: opts.shop || "", how, classes, plan, layers, manual };
   const subDirs = manual ? [at("关于我"), at("助理"), at("报告"), at("收件箱"), at("原件")] :

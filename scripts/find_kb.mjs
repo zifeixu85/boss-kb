@@ -191,16 +191,16 @@ function memoryOrDraft(ctx, yes, no) {
   if (ctx.assistants && inDir(r, ctx.assistants)) {
     const parts = r.slice(norm(ctx.assistants).length + 1).split("/");
     if (parts.length === 2 && /^(MEMORY|记忆)\.md$/i.test(parts[1])) {
-      if (!exists) return no(`这个助理（${parts[0]}）还没有记忆文件，不在这里新建：先告诉老板，助理由建助理的工具来建。`);
+      if (!exists) return no(`这个助理（${parts[0]}）还没有记忆文件，不在这里新建：先告诉老板，助理由 boss-team（老板助理团）来建。`);
       return yes("可以追加：老板确认过的一条，在这份记忆的末尾加一行“- <今天的日期>｜<要记住的规矩>；<为什么>”，不改别的行。", copies);
     }
-    return no("助理文件夹里，库外只往某个助理的 MEMORY.md 末尾加一行；它的人设、规矩由建助理的工具改。");
+    return no("助理文件夹里，库外只往某个助理的 MEMORY.md 末尾加一行；它的人设、规矩由 boss-team（老板助理团）改。");
   }
-  // 约定 11.13：“关于你”那一页（USER.md）助理直接更新，是“先列再确认”的唯一例外；这一页由建助理的工具建，这里不新建
+  // 约定 11.13：“关于你”那一页（USER.md）助理直接更新，是“先列再确认”的唯一例外；这一页由 boss-team（老板助理团）建，这里不新建
   if (ctx.userPage && r === norm(ctx.userPage)) {
     return exists
       ? yes("可以直接更新（“关于你”那一页，不用先列再确认）：老板亲口说的新习惯、新近况、改了的主意写进对应小节，写完跟他说一句；你自己看出来的写进“我观察到的”、标“待你确认”；旧说法挪进页尾“更新记录”，不删。别人的隐私、密码证件、他说了别记的不写。", copies)
-      : no("还没有“关于你”那一页：它由建助理的工具建，这里不新建。");
+      : no("还没有“关于你”那一页：它由 boss-team（老板助理团）建，这里不新建。");
   }
   if (ctx.prefs && r === norm(ctx.prefs)) {
     return exists

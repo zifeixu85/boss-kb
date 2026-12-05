@@ -1440,7 +1440,7 @@ test("约定 11.13：“关于你”那一页（USER.md）助理直接更新—�
   initNumbered(root, { date: "2026-11-27" });
   const none = can(root, "01-关于我/USER.md");
   assert.equal(none.ok, false);
-  assert.match(none.why, /由建助理的工具建/);
+  assert.match(none.why, /由 boss-team（老板助理团）建/);
   write(root, "01-关于我/USER.md", "---\n类型: 关于我\n---\n## 我观察到的\n\n## 更新记录\n");
   const yes = can(root, "01-关于我/USER.md");
   assert.equal(yes.ok, true, JSON.stringify(yes));

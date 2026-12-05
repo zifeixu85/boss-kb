@@ -348,6 +348,11 @@ function checkWriteMapped(r, raw) {
     if (!/\.md$/i.test(abs)) return no("收件箱里新建的写成 .md 文件。");
     return yes("可以新建：收件箱里的一份新文件。文件开头写类型、日期、来源，标“待确认”。", copies);
   }
+  // 新结构（手册库）的待确认统一在 全局/待确认.md（建库时已建好）；旧编号库仍是 <报告>/待确认的发现.md
+  if (handbookFormat(resolveRegistration(r.root).text) && norm(rel).toLowerCase() === norm(`${pos["关于我"].path}/待确认.md`).toLowerCase()) {
+    if (!exists) return no("还没有这份文件，库外不新建：把要确认的事写成修改建议放进收件箱。");
+    return yes("可以追加：在文件末尾加一条（写清日期、要定的事、出处），标“待确认”，不改前面的。", copies);
+  }
   if (norm(rel).toLowerCase() === norm(`${pos["报告"].path}/待确认的发现.md`).toLowerCase()) {
     if (!exists) return no("还没有这份文件，库外不新建：把发现写成修改建议放进收件箱。");
     return yes("可以追加：在最后一张“## 发现”卡后面加一张新卡，状态写“待确认”，不改别的。", copies);

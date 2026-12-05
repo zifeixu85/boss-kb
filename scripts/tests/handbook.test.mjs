@@ -51,3 +51,16 @@ test("缺省只登记项目，客户和其他领域有就建", t => {
   assert.deepEqual(readMapping(root).classes.map(c => c.type), ["项目"]);
   assert.deepEqual(checkKnowledgeBase(root).errors, []);
 });
+
+test("新结构的待确认统一在 全局/待确认.md：库外可以追加，旧位置不认", t => {
+  const root = mkdtempSync(join(tmpdir(), "handbook-pending-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  runInitNew(root, { how: "空", date: "2026-12-05" });
+  assert.ok(existsSync(join(root, "全局/待确认.md")), "建库时已建好");
+  const found = findKb({ kb: root, cwd: root }, {});
+  const ok = checkWrite(found, join(root, "全局/待确认.md"));
+  assert.equal(ok.ok, true, ok.why);
+  assert.match(ok.why, /待确认/);
+  assert.equal(checkWrite(found, join(root, "全局/报告/待确认的发现.md")).ok, false);
+  assert.equal(checkWrite(found, join(root, "全局/往来记录/客户-远山科技.md")).ok, false, "没登记客户这一类，不新建往来");
+});

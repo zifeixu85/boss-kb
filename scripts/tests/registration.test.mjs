@@ -120,7 +120,7 @@ test('旧登记的重复标题仍可读取，再保存时只留一个登记标�
 
 for (const [label, outside] of [
   ['缺少入口', ''],
-  ['学员长篇规矩', '# 然姐的规矩\r\n' + '保留原文、缩进和尾空格。  \r\n'.repeat(110)],
+  ['学员长篇规矩', '# 哆啦的规矩\r\n' + '保留原文、缩进和尾空格。  \r\n'.repeat(110)],
   ['另一位老师的标记', '<!-- teacher:start -->\n# 学习助理\n<!-- teacher:end -->'],
 ]) test(label + '：建库只拥有登记段', t => {
   const root = temp(t), file = join(root, 'AGENTS.md')

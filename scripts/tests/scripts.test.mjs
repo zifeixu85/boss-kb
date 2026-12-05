@@ -626,7 +626,7 @@ test("体检：空目录和只有零散文件时提示建库", t => {
   const root = tmp();
   t.after(() => rmSync(root, { recursive: true }));
   for (const loose of [false, true]) {
-    if (loose) write(root, "然姐的随手记.md", "山野小铺周五盘点。");
+    if (loose) write(root, "哆啦的随手记.md", "远山科技周五对测试范围。");
     for (const stage of [null, "quick", "connect"]) {
       const result = checkKnowledgeBase(root, { stage });
       assert.equal(result.registered, false);

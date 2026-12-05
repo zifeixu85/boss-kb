@@ -993,7 +993,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   }
   const ids = plan.items.map((i) => i.id);
   if (navigation) out.push("（给 AI：根导航是可选项，老板选了才带 --accept 补根导航。）");
-  if (ids.length) out.push(`（给 AI：老板同意写登记就带 --write；只写登记、跳过地图摘要加 --registration-only；不同意动 AGENTS.md 就先不写；补状态是 --accept ${fillItems.map((i) => i.id).join(",") || "（无）"}；建文件夹和总目录是 --accept ${[...none, ...lack].map((i) => i.id).join(",") || "（无）"}；“都按你说的办”的 all 已含建-报告、建-收件箱，老板说“不建报告”就加 不建-报告，只说“建报告”就只带 建-报告。拿不准的状态，老板说了以后用 --set "名称=他说的" 带上，比如 --set "半亩书店=进行中"。）`);
+  if (ids.length) out.push(`（给 AI：老板同意写登记就带 --write；只写登记、跳过地图摘要加 --registration-only；不同意动 AGENTS.md 就先不写；补状态是 --accept ${fillItems.map((i) => i.id).join(",") || "（无）"}；建文件夹和总目录是 --accept ${[...none, ...lack].map((i) => i.id).join(",") || "（无）"}；“都按你说的办”的 all 已含建-报告、建-收件箱，老板说“不建报告”就加 不建-报告，只说“建报告”就只带 建-报告。拿不准的状态，老板说了以后用 --set "名称=他说的" 带上，比如 --set "拾页书店=进行中"。）`);
   return out.join("\n").replace(/\n+$/, "\n");
 }
 
@@ -1144,7 +1144,7 @@ const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--plan "<草案
   --accept all 表示“都按你说的办”：含新建报告、收件箱两个文件夹，老板说不要就加 不建-报告、不建-收件箱；
   别的文件夹（关于我等）必须点名。只补报告或收件箱：--accept 建-报告（不重做别的）。
   --backup-root "<备份文件夹>" 指定这次备份位置；不带时仍用用户文件夹/.boss-kb/备份。
-  --set "半亩书店=进行中,栖木咖啡=已结束" 老板对拿不准的状态说了算哪个，按名称带进去（补状态时写进那份文件开头）。`;
+  --set "拾页书店=进行中,南巷咖啡=已结束" 老板对拿不准的状态说了算哪个，按名称带进去（补状态时写进那份文件开头）。`;
 
 function parseArgs(argv) {
   const o = { kb: null, json: false, plan: null, write: false, accept: new Set(), map: true, help: false, sets: {} };

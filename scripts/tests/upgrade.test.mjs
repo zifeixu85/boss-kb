@@ -1116,13 +1116,13 @@ test("升级检查：别人模板建的“六类资产库”——老板说明�
   assert.match(report(p), /新建一份 AGENTS\.md，说明各样东西在哪/);
 });
 
-// ---------- 2026-11-26 实测：花艺工作室（六类资产库） ----------
+// ---------- 虚构示例：花艺工作室（六类资产库） ----------
 test("实测：客户在子文件夹里一家一份、顶层是原话集和成交反馈；产品库里有价格表——汇总不算对象，列出来问", () => {
   const root = kb({
     "3-客户需求库/企业客户/云杉物流.md": "# 云杉物流\n\n## 当前状态\n有点悬\n", "3-客户需求库/企业客户/松果设计.md": "# 松果设计\n\n## 当前状态\n去年合作过今年没续\n",
     "3-客户需求库/客户原话集.md": "# 原话集\n", "3-客户需求库/成交反馈.md": "# 反馈\n",
-    "2-产品库/春季花束.md": "# 春季花束\n", "2-产品库/婚礼套餐.md": "# 婚礼套餐\n", "2-产品库/价格表.md": "| 产品 | 价格 |\n",
-    "7-正在做的事/工作室续租.md": "# 续租\n状态：已完成\n", "7-正在做的事/双周款.md": "# 双周款\n状态：暂停\n", "7-正在做的事/圣诞企业礼盒.md": "# 礼盒\n- 状态：报了价没回\n", "7-正在做的事/新店选址.md": "# 选址\n",
+    "2-产品库/春季花束.md": "# 春季花束\n", "2-产品库/节日花礼.md": "# 节日花礼\n", "2-产品库/价格表.md": "| 产品 | 价格 |\n",
+    "7-正在做的事/仓库续租.md": "# 续租\n状态：已完成\n", "7-正在做的事/季度款.md": "# 季度款\n状态：暂停\n", "7-正在做的事/年末企业礼盒.md": "# 礼盒\n- 状态：报了价没回\n", "7-正在做的事/新店选址.md": "# 选址\n",
   });
   const p = plan(root);
   assert.equal(cls(p, "客户").count, 2);
@@ -1132,7 +1132,7 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   assert.match(text, /^登记好以后，工作台上能用的：“我关注的”（项目、客户、产品）、报告页、驾驶舱里“要你确认的资料”。/m, "说清补了有什么用：默认新建的报告、收件箱也算上");
   assert.match(text, /报告放在 90-日志与报告——[^\n]*；收件箱放在 00-收件箱——[^\n]*。放这里是因为你最外层的文件夹带编号，跟着编号放在最外层。/, "带编号的库跟着编号，理由只说一次");
   const fills = Object.fromEntries(cls(p, "项目").fills.map((f) => [f.rel.split("/").pop(), f.value]));
-  assert.deepEqual(fills, { "双周款.md": "暂停", "圣诞企业礼盒.md": "报了价没回", "工作室续租.md": "已完成", "新店选址.md": "" });
+  assert.deepEqual(fills, { "季度款.md": "暂停", "年末企业礼盒.md": "报了价没回", "仓库续租.md": "已完成", "新店选址.md": "" });
   assert.deepEqual([cls(p, "项目").statusMap.暂停, cls(p, "项目").statusMap.已完成, cls(p, "项目").statusMap.报了价没回], ["已结束", "已结束", "未开始"]);
   assert.match(text, /拿不准算哪个阶段：[\s\S]*云杉物流（[^\n]*原文“有点悬”）；松果设计（[^\n]*原文“去年合作过今年没续”）/);
   assert.match(text, /可以直接回一句：“都按你说的办，云杉物流算进行中，松果设计算已结束。”（云杉物流还没说结束，松果设计原文说已经没续了；照你的实际情况改。）/, "拿不准的按原文各给一个倾向，说明依据");
@@ -1141,7 +1141,7 @@ test("实测：客户在子文件夹里一家一份、顶层是原话集和成�
   // 照着正文补上状态以后，工作台按阶段分得出来
   apply(p, { accept: new Set(["补状态-项目"]), map: false, backupRoot: backupRoot() });
   const m = readMapping(root);
-  assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "项目")).map((o) => `${o.name}:${o.status}`).sort(), ["双周款:已结束", "圣诞企业礼盒:未开始", "工作室续租:已结束", "新店选址:没标"]);
+  assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "项目")).map((o) => `${o.name}:${o.status}`).sort(), ["仓库续租:已结束", "季度款:已结束", "年末企业礼盒:未开始", "新店选址:没标"]);
   assert.equal(listObjects(root, m.classes.find((c) => c.type === "客户")).length, 2);
 });
 
@@ -1150,16 +1150,16 @@ test("实测：升级检查的说明写明——一定先跑脚本、第一屏�
   for (const t of ["一定先跑脚本", "第一屏原样给老板", "另外还有 N 处和这次无关的小问题，想听再说", "不悄悄纠正", "不去翻别的对话", "原话集", "报了价没回"]) assert.ok(doc.includes(t), t);
 });
 
-// ---------- 2026-11-26 第二次实测：木槿花艺 ----------
+// ---------- 虚构示例：晴川花艺（按一次实测的问题改写，人物和客户都是虚构的） ----------
 import { statusFromText } from "../upgrade.mjs";
-const MUJIN = {
-  "1-老板说明书/老板故事.md": "# 我的故事\n", "2-产品库/主营产品-企业周花订阅.md": "# 企业周花订阅\n每周一束。\n", "2-产品库/主营产品-婚礼花艺.md": "# 婚礼花艺\n", "2-产品库/引流产品-花艺体验课.md": "# 体验课\n", "2-产品库/价格表.md": "| 产品 | 价格 |\n",
-  "3-客户需求库/企业客户/青岚设计.md": "# 青岚设计\n在合作。\n每周三送花。\n", "3-客户需求库/企业客户/澄心牙科.md": "# 澄心牙科\n在合作。\n", "3-客户需求库/企业客户/半亩书店.md": "# 半亩书店\n有点悬，店长说年底可能不续了\n",
-  "3-客户需求库/企业客户/云栖联合办公.md": "# 云栖\n没谈成。报了价没回。\n", "3-客户需求库/企业客户/栖木咖啡.md": "# 栖木咖啡\n去年合作过 4 个月，今年 3 月没续。\n",
+const QINGCHUAN = {
+  "1-老板说明书/老板故事.md": "# 我的故事\n", "2-产品库/主营产品-办公室鲜花月订.md": "# 办公室鲜花月订\n每周一束。\n", "2-产品库/主营产品-活动花艺.md": "# 活动花艺\n", "2-产品库/引流产品-插花体验课.md": "# 体验课\n", "2-产品库/价格表.md": "| 产品 | 价格 |\n",
+  "3-客户需求库/企业客户/远帆设计.md": "# 远帆设计\n在合作。\n每周送一次花。\n", "3-客户需求库/企业客户/明澈口腔.md": "# 明澈口腔\n在合作。\n", "3-客户需求库/企业客户/拾页书店.md": "# 拾页书店\n有点悬，店长说年底可能不续了\n",
+  "3-客户需求库/企业客户/汇川联合办公.md": "# 汇川\n没谈成。报了价没回。\n", "3-客户需求库/企业客户/南巷咖啡.md": "# 南巷咖啡\n去年合作过 4 个月，今年 3 月没续。\n",
   "3-客户需求库/客户原话集.md": "# 原话\n", "3-客户需求库/成交反馈.md": "# 反馈\n", "3-客户需求库/未成交记录.md": "# 未成交\n", "3-客户需求库/评论区痛点.md": "# 痛点\n",
   "4-素材案例库/客户案例.md": "# 案例\n", "4-素材案例库/失败经验.md": "# 失败\n",
-  "7-正在做的事/体验课交给小禾.md": "# 体验课交给小禾\n小禾来带。\n进行中。\n", "7-正在做的事/双周款要不要出.md": "# 双周款\n先放着，等过完年再说。暂停。\n",
-  "7-正在做的事/圣诞企业礼盒.md": "# 圣诞企业礼盒\n要在 12 月 20 号前做完\n接下来：周三回、周五给方案\n", "7-正在做的事/工作室续租.md": "# 续租\n已经弄完了。\n",
+  "7-正在做的事/体验课交给小舟.md": "# 体验课交给小舟\n小舟来带。\n进行中。\n", "7-正在做的事/季度款要不要出.md": "# 季度款\n先放着，等过完年再说。暂停。\n",
+  "7-正在做的事/年末企业礼盒.md": "# 年末企业礼盒\n要在 12 月 20 号前做完\n接下来：周三回、周五给方案\n", "7-正在做的事/仓库续租.md": "# 续租\n已经弄完了。\n",
 };
 
 test("实测：状态从正文的口语里读——资料里有的不再问，只问真拿不准的", () => {
@@ -1173,8 +1173,8 @@ test("实测：状态从正文的口语里读——资料里有的不再问，�
   }
 });
 
-test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总和资料不算；第一屏把建空文件夹单独列问，带一句推荐回答", () => {
-  const root = kb(MUJIN);
+test("虚构示例：晴川花艺——客户只认企业客户/ 里的 5 家，汇总和资料不算；第一屏把建空文件夹单独列问，带一句推荐回答", () => {
+  const root = kb(QINGCHUAN);
   rmSync(join(root, "AGENTS.md"));
   const p = plan(root);
   assert.deepEqual([cls(p, "项目").count, cls(p, "客户").count, cls(p, "产品").count], [4, 5, 3]);
@@ -1183,19 +1183,19 @@ test("实测：木槿花艺——客户只认企业客户/ 里的 5 家，汇总
   const text = report(p, { full: true });
   const first = text.slice(0, text.indexOf("—— 下面是明细"));
   assert.match(first, /这几份我当成资料，没算成一个个对象：客户原话集、成交反馈、未成交记录、评论区痛点、价格表/);
-  assert.match(first, /体验课交给小禾：“进行中” → 进行中[\s\S]*双周款要不要出：“暂停” → 已结束/);
-  assert.match(first, /工作室续租：“弄完了” → 已结束/);
-  assert.match(first, /云栖联合办公：“报了价没回” → 未开始/);
+  assert.match(first, /体验课交给小舟：“进行中” → 进行中[\s\S]*季度款要不要出：“暂停” → 已结束/);
+  assert.match(first, /仓库续租：“弄完了” → 已结束/);
+  assert.match(first, /汇川联合办公：“报了价没回” → 未开始/);
   assert.match(first, /没写，先按“在卖”/, "产品没写的默认在卖，不逐个问");
   const qs = first.slice(first.indexOf("要你定的：")).split("\n").filter((l) => /^\d+\. /.test(l));
   assert.equal(qs.length, 4, qs.join("\n"));
-  assert.match(qs[0], /拿不准算哪个阶段：半亩书店（[^\n]*原文“有点悬，店长说年底可能不续了”）；栖木咖啡/);
-  assert.match(first, /可以直接回一句：“都按你说的办，半亩书店算进行中，栖木咖啡算已结束。”/);
+  assert.match(qs[0], /拿不准算哪个阶段：南巷咖啡（[^\n]*原文“去年合作过 4 个月，今年 3 月没续”）；拾页书店（[^\n]*原文“有点悬，店长说年底可能不续了”）/);
+  assert.match(first, /可以直接回一句：“都按你说的办，南巷咖啡算已结束，拾页书店算进行中。”/);
   assert.doesNotMatch(first, /\[|草案|脚本|相对日期|负责人/);
 });
 
-test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算进行中”——--set 带进去，只补对象文件开头标准字段；汇总资料和草案里过期的 fills 都不碰", () => {
-  const root = kb(MUJIN);
+test("实测：老板回“都按你说的办，拾页书店、南巷咖啡算进行中”——--set 带进去，只补对象文件开头标准字段；汇总资料和草案里过期的 fills 都不碰", () => {
+  const root = kb(QINGCHUAN);
   rmSync(join(root, "AGENTS.md"));
   const before = Object.fromEntries(["3-客户需求库/未成交记录.md", "3-客户需求库/评论区痛点.md", "2-产品库/价格表.md"].map((f) => [f, read(root, f)]));
   // AI 改草案时留着的旧 fills（指到汇总资料上的）也不会被写
@@ -1203,14 +1203,14 @@ test("实测：老板回“都按你说的办，半亩书店、栖木咖啡算�
   cls(draft, "客户").fills = [{ rel: "3-客户需求库/未成交记录.md", value: "在合作" }];
   const file = join(mkdtempSync(join(tmpdir(), "boss-kb-plan-")), "草案.json");
   writeFileSync(file, JSON.stringify(draft));
-  const r = cli(root, "--plan", file, "--write", "--accept", "all", "--set", "半亩书店=进行中,栖木咖啡=进行中");
+  const r = cli(root, "--plan", file, "--write", "--accept", "all", "--set", "拾页书店=进行中,南巷咖啡=进行中");
   assert.equal(r.status, 0, r.stdout);
   for (const [f, t] of Object.entries(before)) assert.equal(read(root, f), t, f);
-  assert.match(read(root, "3-客户需求库/企业客户/半亩书店.md"), /^---\n[\s\S]*?\n状态: 进行中\n[\s\S]*?\n---\n/);
-  assert.match(read(root, "7-正在做的事/双周款要不要出.md"), /^---\n[\s\S]*?\n状态: 暂停\n[\s\S]*?\n---\n/);
-  assert.match(read(root, "2-产品库/引流产品-花艺体验课.md"), /^---\n[\s\S]*?\n状态: 在卖\n[\s\S]*?\n---\n/);
+  assert.match(read(root, "3-客户需求库/企业客户/拾页书店.md"), /^---\n[\s\S]*?\n状态: 进行中\n[\s\S]*?\n---\n/);
+  assert.match(read(root, "7-正在做的事/季度款要不要出.md"), /^---\n[\s\S]*?\n状态: 暂停\n[\s\S]*?\n---\n/);
+  assert.match(read(root, "2-产品库/引流产品-插花体验课.md"), /^---\n[\s\S]*?\n状态: 在卖\n[\s\S]*?\n---\n/);
   const m = readMapping(root);
-  assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "客户")).map((o) => `${o.name}:${o.status}`).sort(), ["云栖联合办公:未开始", "半亩书店:进行中", "栖木咖啡:进行中", "澄心牙科:进行中", "青岚设计:进行中"]);
+  assert.deepEqual(listObjects(root, m.classes.find((c) => c.type === "客户")).map((o) => `${o.name}:${o.status}`).sort(), ["南巷咖啡:进行中", "拾页书店:进行中", "明澈口腔:进行中", "汇川联合办公:未开始", "远帆设计:进行中"]);
   const agents = read(root, "AGENTS.md");
   assert.match(agents, /除了升级检查时我同意补的开头字段，AI 只读不改/);
   assert.match(agents, /成果放在对象自己的成果文件夹/);
@@ -1269,11 +1269,11 @@ test("约定 11.3：草稿直接存，记偏好、改记录仍要确认——地
 });
 
 test("预览就是都同意时要写下的全文；补进去的叫法写进状态对照；备份位置写在最前面", () => {
-  const root = kb(MUJIN);
+  const root = kb(QINGCHUAN);
   rmSync(join(root, "AGENTS.md"));
   const preview = cli(root).stdout;
   const block = preview.slice(preview.indexOf(MAP_START), preview.indexOf(MAP_END) + MAP_END.length);
-  const r = cli(root, "--write", "--accept", "all", "--set", "半亩书店=进行中,栖木咖啡=已结束");
+  const r = cli(root, "--write", "--accept", "all", "--set", "拾页书店=进行中,南巷咖啡=已结束");
   assert.equal(r.status, 0, r.stdout);
   assert.equal(guide(root), block.trim(), "写进去的和预览一字不差");
   assert.match(registered(root), /\| 产品 \| 2-产品库 \| 待确认 \|  \|  \|  \| 在卖=进行中 \|/);
@@ -1284,7 +1284,7 @@ test("预览就是都同意时要写下的全文；补进去的叫法写进状�
 test("约定 11.4：“帮我记住……”确认后直接记进助理的记忆或协作偏好；草稿存进客户或项目旁边；收件箱只放两种", () => {
   const root = mkdtempSync(join(tmpdir(), "boss-kb-new-"));
   initNumbered(root, { date: "2026-11-26" });
-  write(root, "10-客户/青岚设计.md", OBJ("客户", "青岚设计", "合作中"));
+  write(root, "10-客户/远帆设计.md", OBJ("客户", "远帆设计", "合作中"));
   write(root, "02-项目/春季团购/README.md", OBJ("项目", "春季团购", "进行中"));
   // 没有助理：偏好记进 01-关于我/协作偏好.md（没有就新建）
   assert.match(can(root, "01-关于我/协作偏好.md").why, /可以新建：协作偏好/);
@@ -1298,10 +1298,10 @@ test("约定 11.4：“帮我记住……”确认后直接记进助理的记忆
   assert.equal(can(root, "01-关于我/助理/总助-小茶/SOUL.md").ok, false);
   assert.equal(can(root, "01-关于我/助理/分身-老林/MEMORY.md").ok, false, "还没有的助理不在这里建");
   // 草稿：客户旁边的 草稿/，或一个对象一个文件夹的放它自己的文件夹里
-  assert.match(can(root, "10-客户/草稿/青岚设计-2026-11-26-报价.md").why, /可以新建：客户的草稿/);
+  assert.match(can(root, "10-客户/草稿/远帆设计-2026-11-26-报价.md").why, /可以新建：客户的草稿/);
   assert.match(can(root, "02-项目/春季团购/春季团购-2026-11-26-方案.md").why, /可以新建：项目的草稿/);
-  assert.equal(can(root, "10-客户/青岚设计-报价.md").ok, false, "不直接放在客户那一层，免得被当成一个客户");
-  write(root, "10-客户/草稿/青岚设计-2026-11-26-报价.md", "---\n类型: 草稿\n关于: \"[[10-客户/青岚设计]]\"\n确认: 待确认\n---\n");
+  assert.equal(can(root, "10-客户/远帆设计-报价.md").ok, false, "不直接放在客户那一层，免得被当成一个客户");
+  write(root, "10-客户/草稿/远帆设计-2026-11-26-报价.md", "---\n类型: 草稿\n关于: \"[[10-客户/远帆设计]]\"\n确认: 待确认\n---\n");
   assert.equal(listObjects(root, readMapping(root).classes.find((c) => c.type === "客户")).length, 1, "草稿不算客户");
   // 旧的九层骨架也一样
   const old = mkdtempSync(join(tmpdir(), "boss-kb-old-"));

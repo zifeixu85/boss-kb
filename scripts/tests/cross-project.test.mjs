@@ -172,7 +172,7 @@ test("无关项目叫内容助理：登记入口找到原花名册，生成规�
   writeFileSync(roster, "| 名字 | 职责 |\n|---|---|\n| [[01-关于我/助理/内容助理-橙子/IDENTITY\\|橙子]] | 内容助理 |\n");
   const identity = join(dirname(roster), "内容助理-橙子/IDENTITY.md");
   mkdirSync(dirname(identity), { recursive: true });
-  writeFileSync(identity, "---\n名字: 橙子\n---\n## 我是谁\n然姐的内容助理。\n");
+  writeFileSync(identity, "---\n名字: 橙子\n---\n## 我是谁\n哆啦的内容助理。\n");
   assert.equal(s.run("install.mjs", ["--kb", s.kb, "--with-mine", "--dry-run"]).code, 0);
   assert.equal(s.run("install.mjs", ["--kb", s.kb, "--with-mine"]).code, 0);
   const found = JSON.parse(s.run("find_kb.mjs", ["--cwd", s.project, "--json"]).out);

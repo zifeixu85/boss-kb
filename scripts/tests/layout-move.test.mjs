@@ -9,7 +9,7 @@ import { findKb, checkWrite } from '../find_kb.mjs'
 import { moveLayout, layoutMoves } from '../layout-move.mjs'
 
 test('预览旧目录；确认单项后改登记与内外相对链接', () => {
-  const root = mkdtempSync(join(tmpdir(),'然姐 资料-'))
+  const root = mkdtempSync(join(tmpdir(),'哆啦 资料-'))
   runInitNew(root)
   const entry = newItem(root,{type:'项目',domain:'经营',name:'山野小铺',source:'虚构'})
   const owner = join(root,entry,'..')

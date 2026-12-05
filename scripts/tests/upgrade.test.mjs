@@ -374,12 +374,12 @@ test("升级检查：助理和“你是谁这一页”不归知识库管——�
 test("升级检查：给老板看的清单先说结论，再列要他定的事，明细放最后", () => {
   const text = report(plan(FIX("自定义")), { full: true });
   const at = (x) => { const i = text.indexOf(x); assert.ok(i >= 0, x); return i; };
-  assert.ok(text.startsWith("结论：不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。项目 4 件、客户 3 家我都认出来了"));
-  const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把上面认的写成登记"), at("我收到你的回答才动手"), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 AGENTS.md 的登记"), at("要加进 AGENTS.md 的全文：")];
+  assert.ok(text.startsWith("结论：共认出 4 件事：4 个项目；另有 3 家客户。不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。项目 4 件、客户 3 家我都认出来了"), "第一句先给合计（外测 A1）");
+  const order = [at("结论："), at("要你定的："), at("on_ice”还没归到标准阶段"), at("把我认的（见下面“我是这样认的”）写成登记"), at("我收到你的回答才动手"), at("我是这样认的："), at("—— 下面是明细，想核对再看 ——"), at("有，叫法不一样（原地登记，确认后补开头字段）"), at("要写进 AGENTS.md 的登记"), at("要加进 AGENTS.md 的全文：")];
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
   assert.ok(at("没认出这几块") > at("下面是明细"), "可以不答的小事不放在要定的事里");
   assert.match(text, /^结论：.*关于我、原件、收件箱、项目、客户只是放的地方或叫法和默认的不一样；报告现在没有，我按你库的习惯新建。/, "结论里点名，不说“6 样”“1 样”");
-  assert.ok(at("把上面认的写成登记") < at("末尾加一段"), "写登记、动 AGENTS.md 放在同一问里分开列");
+  assert.ok(at("把我认的（见下面“我是这样认的”）写成登记") < at("末尾加一段"), "写登记、动 AGENTS.md 放在同一问里分开列");
   assert.doesNotMatch(text, /你是谁这一页/, "这是助理那边的说法：不登记、不提");
   const own = copy("自定义");
   apply(plan(own), { accept: new Set(["all"]), backupRoot: backupRoot() });
@@ -389,7 +389,7 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   apply(plan(own), { backupRoot: backupRoot() });
   assert.equal(readMapping(own).positions.你是谁这一页.from, "登记");
   const done = report(plan(upgraded("新结构")));
-  assert.ok(done.startsWith("结论：都对得上，不用改什么。"));
+  assert.match(done, /^结论：(共认出 \d+ 件事[^。]*。)?都对得上，不用改什么。/);
 });
 
 test("升级检查：老板不同意改 AGENTS.md（--no-map）就暂缓整次写入", () => {
@@ -1032,7 +1032,7 @@ test("以前写的登记（状态对照右边是“在谈、搁着、合作中�
   assert.deepEqual(m.classes[1].statusMap, { 成交交付: "进行中", 洽谈: "进行中", 流失: "进行中" }, "按现在的默认叫法换算（沉默算进行中）");
   assert.deepEqual(listObjects(root, m.classes[1]).map((o) => o.status), ["进行中"]);
   const p = plan(root);
-  assert.ok(report(p).includes("把上面认的写成登记"), "登记里还是旧写法：提议改写成阶段");
+  assert.ok(report(p).includes("把我认的（见下面“我是这样认的”）写成登记"), "登记里还是旧写法：提议改写成阶段");
   apply(p, { map: false, backupRoot: backupRoot() });
   assert.match(registered(root), /waiting=已结束/);
   assert.ok(checkKnowledgeBase(root).errors.length === 0);
@@ -1356,7 +1356,7 @@ test("先梳理再搭：--focus 只建老板在管的几类——学员是自己
   const c = checkKnowledgeBase(root, { stage: "quick" }).conclusion;
   assert.doesNotMatch(c, /还没有一个/, "有一个学员就算有了对象");
   assert.doesNotMatch(c, /产品/, "不管产品的不要求产品");
-  assert.ok(report(plan(root)).startsWith("结论：都对得上，不用改什么。"), report(plan(root)));
+  assert.ok(report(plan(root)).startsWith("结论：共认出 2 件事：2 个学员。都对得上，不用改什么。"), report(plan(root)));
 });
 
 test("先梳理再搭：--focus 写错的都说清楚——自己的一类没写状态对照、状态对到没有的阶段、项目换文件夹、占了固定层、重名、保留的名字", () => {

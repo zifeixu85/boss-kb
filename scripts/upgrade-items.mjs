@@ -5,6 +5,10 @@ import { head, sections, safeRel, isSummaryName } from './mapping.mjs';
 import { STATUS_KEYS, bodyOf } from './upgrade-fields.mjs';
 
 const SKIP = new Set(['工作台', 'node_modules', '.git', '.obsidian', '.trash']);
+/** 归档、旧版、备份一类的文件夹：里面是历史或测试材料，不算正在办的事项（外测 A4：归档里的试写被算成第 7 件） */
+export const ARCHIVE_DIR = /归档|存档|archive|备份|backup|废弃|deprecated|^(?:\d+[-_、])?(?:旧|old$)|旧(?:版|稿|资料|的)?$/i;
+/** 事项总表：放在这几处之一、带“状态”列的表格。状态以总表为准（外测 A4） */
+export const ITEM_TABLES = ['全局/当前事项.md', '当前事项.md', '全局/事项总表.md', '事项总表.md'];
 const SYSTEM = /^(?:readme(?:-知识库)?|index|索引|agents|claude|知识库档案|建库档案|动态|往来记录)\.md$/i;
 const marker = (entries) => entries.some((e) => e.isFile() && /^(动态|往来记录)\.md$/i.test(e.name)
   || e.isDirectory() && /^(资料|产出|output|草稿)$/.test(e.name));
@@ -27,7 +31,7 @@ function signals(text) {
 }
 
 export function discoverItems(root, { blocked = [], known = [] } = {}) {
-  const objects = [], uncertain = [];
+  const objects = [], uncertain = [], archived = [];
   const knownSet = new Set(known);
   const blockedPath = (rel) => blocked.some((p) => rel.toLowerCase() === p.toLowerCase() || rel.toLowerCase().startsWith(`${p.toLowerCase()}/`));
   const add = (rel, sure, reason, sig = {}) => {
@@ -56,6 +60,7 @@ export function discoverItems(root, { blocked = [], known = [] } = {}) {
     for (const e of entries) {
       const rel = relOf(e);
       if (blockedPath(rel)) continue;
+      if (e.isDirectory() && ARCHIVE_DIR.test(e.name)) { archived.push(rel); continue; }
       if (e.isDirectory()) {
         walk(rel); // 领域可以叫任何名字；事项内的资料在上面遇到入口时已停止递归
       } else if (e.isFile() && /\.md$/i.test(e.name) && !SYSTEM.test(e.name) && !isSummaryName(e.name) && !knownSet.has(rel)) {
@@ -67,7 +72,54 @@ export function discoverItems(root, { blocked = [], known = [] } = {}) {
     if (dir && !readme && marker(entries.filter((e) => !blockedPath(relOf(e))))) add(dir, false, '有动态、资料或产出，但没找到 README.md 入口');
   };
   walk('');
-  return { objects, uncertain };
+  return { objects, uncertain, archived };
+}
+
+const cellText = (c) => c.replace(/\*\*/g, '').trim();
+const rowOf = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+
+/**
+ * 读事项总表（如 全局/当前事项.md）：第一张带“状态 / 阶段 / 进度”列的表。
+ * 每行 { name, target, status }：target 是行里链接指向的知识库内路径（相对知识库根），没有链接就是 null。
+ * 没有这份文件、或文件里没有带状态列的表，返回 null。
+ */
+export function readItemTable(root, candidates = ITEM_TABLES) {
+  for (const rel of candidates) {
+    if (!rel || !safeRel(rel)) continue;
+    let text;
+    try { text = readFileSync(join(root, rel), 'utf8'); } catch { continue; }
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    for (let i = 0; i + 1 < lines.length; i++) {
+      if (!lines[i].trim().startsWith('|') || !/^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) continue;
+      const header = rowOf(lines[i]).map(cellText);
+      const col = header.findIndex((h) => /^(状态|阶段|进度|status)$/i.test(h));
+      if (col < 0) continue;
+      const rows = [];
+      for (const line of lines.slice(i + 2)) {
+        if (!line.trim().startsWith('|')) break;
+        const cells = rowOf(line);
+        const first = cells[0] || '';
+        const md = first.match(/\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)/);
+        const wiki = first.match(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/);
+        let target = null, name = cellText(first);
+        if (md) { name = cellText(md[1]); target = posix.normalize(posix.join(posix.dirname(rel), decodeURI(md[2] || md[3]))); }
+        else if (wiki) { name = cellText(wiki[2] || wiki[1].split('/').pop()); target = posix.normalize(wiki[1].trim()); if (!/\.md$/i.test(target)) target += '.md'; }
+        if (target && (!safeRel(target) || target.startsWith('..'))) target = null;
+        const status = cellText(cells[col] || '');
+        if (name || target) rows.push({ name, target, status });
+      }
+      return { rel, rows };
+    }
+  }
+  return null;
+}
+
+/** 总表里对应这件事的那一行：链接指向它的入口（或它所在的文件夹），或名称一样 */
+export function tableRowFor(table, rel, name) {
+  if (!table) return null;
+  const folder = /\/README\.md$/i.test(rel) ? dirname(rel) : null;
+  return table.rows.find((r) => r.target && (r.target === rel || r.target.replace(/\/$/, '') === folder || (folder && r.target === `${folder}/README.md`)))
+    || table.rows.find((r) => r.name && r.name === name) || null;
 }
 
 /** 一类仍是一行：共同父目录 + 多个明确入口；跨顶层时用已有的 . 写法。 */

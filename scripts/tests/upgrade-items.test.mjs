@@ -277,3 +277,53 @@ test('相邻工作台现有检测器能读回跨领域登记的全部事项', { 
     assert.equal(focus.classes.find((c) => c.name === '项目').count, count);
   }
 });
+
+// 外测 A4：归档里的测试项被算成一件、总表状态没读、排除过的下次又问；根 README 状态句没跟着改
+const tableKb = () => {
+  const root = temp();
+  put(root, 'README.md', '# 哆啦的库\n\n- 先看全局/当前事项.md。\n- 还没有做过检查升级。\n');
+  put(root, '全局/当前事项.md', '# 当前事项\n| 事项 | 状态 |\n|---|---|\n| [改版](../工作/改版/README.md) | 进行中 |\n| [验收](../工作/验收/README.md) | 等人 |\n| [结课](../学习/结课/README.md) | 已结束 |\n');
+  for (const d of ['工作/改版', '工作/验收', '学习/结课', '资料与归档/归档/验证/试写文章']) {
+    put(root, `${d}/README.md`, `# ${d.split('/').pop()}\n\n## 当前情况\n详见当前事项表。\n\n## 下一步\n待定。\n`);
+    put(root, `${d}/动态.md`, '# 动态\n- 2026-12-01 记录。\n');
+  }
+  return root;
+};
+
+test('归档里的不算事项；状态以事项总表为准；表里没有的列成拿不准；说不算后记进不读名单，下次不再问', () => {
+  const root = tableKb(), p = plan(root), text = first(p);
+  assert.deepEqual(objects(root, p).map((o) => o.name).sort(), ['改版', '结课', '验收']);
+  assert.match(text, /^结论：共认出 3 件事：3 个项目。/);
+  assert.match(text, /没算成事项：资料与归档/);
+  const fills = Object.fromEntries(p.classes[0].fills.map((f) => [f.name, [f.value, f.from]]));
+  assert.deepEqual(fills.改版, ['进行中', '总表']);
+  assert.deepEqual(fills.结课, ['已结束', '总表']);
+  assert.equal(fills.验收[1], '拿不准', '“等人”要老板定算哪个阶段');
+  assert.ok(text.indexOf('要你定的：') < text.indexOf('我是这样认的：'), '要选的放在长清单前面');
+
+  put(root, '工作/试写/README.md', '# 试写\n\n## 当前情况\n只是测试。\n');
+  put(root, '工作/试写/动态.md', '# 动态\n');
+  const again = plan(root);
+  assert.deepEqual(again.uncertain.map((u) => [u.rel, /不在事项总表/.test(u.reason)]), [['工作/试写/README.md', true]]);
+  const r = spawnSync(process.execPath, [join(here, '../upgrade.mjs'), root, '--write', '--accept', 'all', '--set', '验收=进行中', '--exclude', '工作/试写/README.md', '--backup-root', temp()], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(readFileSync(join(root, 'AGENTS.md'), 'utf8'), /\| 原有·不读 \| 工作\/试写 \| 升级检查时你说不算事项/);
+  const later = plan(root);
+  assert.deepEqual(later.uncertain, []);
+  assert.doesNotMatch(report(later), /试写/);
+  assert.equal(objects(root, readMapping(root)).length, 3);
+  assert.match(readFileSync(join(root, '工作/验收/README.md'), 'utf8'), /^---\n[\s\S]*状态: 进行中/);
+});
+
+test('根 README 写着“还没有做过检查升级”：列进改动清单，确认后只改这一行', () => {
+  const root = tableKb(), p = plan(root), text = first(p);
+  assert.ok(p.items.some((i) => i.id === '更新根导航状态'));
+  assert.match(text, /根目录 README\.md 里还写着“- 还没有做过检查升级。”/);
+  apply(p, { accept: new Set(['建-报告']), backupRoot: temp() });
+  assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /还没有做过检查升级/, '没点头不改');
+  apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.doesNotMatch(readme, /还没有做过检查升级/);
+  assert.match(readme, /^# 哆啦的库\n\n- 先看全局\/当前事项.md。\n- 已做过检查升级（\d{4}-\d{2}-\d{2}），登记在 AGENTS\.md/);
+  assert.ok(!plan(root).items.some((i) => i.id === '更新根导航状态'), '改过就不再提');
+});

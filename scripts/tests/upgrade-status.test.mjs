@@ -62,7 +62,7 @@ test('多个未知叫法放在同一个问题，逐份计数，结论前句和�
   const root = temp(t);
   cases.forEach(([type, name, label]) => add(root, type, name, label));
   const p = finalize(scan(root)), screen = firstScreen(p);
-  assert.ok(screen.startsWith('结论：不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。'));
+  assert.match(screen, /^结论：共认出 6 件事：6 个项目；另有 2 家客户。不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。/);
   assert.match(screen, /我是这样认的：\n- 项目 6 件：[\s\S]*\n- 客户 2 家：/);
   assert.match(screen, /另有 4 处拿不准/);
   const questions = screen.slice(screen.indexOf('要你定的：')).split('\n').filter((l) => /^\d+\. /.test(l));

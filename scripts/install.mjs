@@ -581,7 +581,7 @@ function nextSteps(plan) {
   if (plan.skillOnly) return `（给 AI：这一步没有知识库，不要替他建文件夹，也不要提议先指一个文件夹。）
 
 装好了，你电脑上所有项目都能用这个技能。
-下一步：把 Codex（或 Claude Code）完全退出再打开，新开一个对话，说“帮我建知识库”。我会先读一下你已有的资料，你说“确认”以后才建。`;
+下一步：新开一个对话就能用，说“帮我建知识库”；看不到 boss-kb 再完全退出 Codex（或 Claude Code）重开。我会先读一下你已有的资料，你说“确认”以后才建。`;
   const firstRule = plan.actions.find((a) => a.kind === "rule");
   const from = firstRule?.tool === "claude" ? "Claude Code 全局规则" : "Codex 全局规则";
   const kind = detectKb(plan.kb).kind;

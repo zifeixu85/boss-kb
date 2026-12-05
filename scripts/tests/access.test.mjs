@@ -988,6 +988,8 @@ test("还没有知识库的人第一次装（--skill-only）：只放 boss-kb，
     assert.ok(!existsSync(join(s.home, ".agents", "skills", "my-kb")) && !existsSync(join(s.home, ".claude", "skills", "my-kb")), "不生成我的知识库");
     assert.ok(!existsSync(join(s.home, ".codex", "AGENTS.md")) && !existsSync(join(s.home, ".claude", "CLAUDE.md")), "不写全局规则");
     assert.match(r.out, /说“帮我建知识库”/);
+    assert.match(r.out, /新开一个对话就能用/, "装好不用先重启，新开对话就行");
+    assert.doesNotMatch(r.out, /完全退出[^；。]*再打开/, "不再要求先完全退出再打开");
     assert.doesNotMatch(r.out, /新建一个空文件夹/);
     assert.match(run("install.mjs", ["--skill-only", "--kb", s.kb], s).out, /不和 --kb/);
     // 模拟老板主动开启且确认后，用装好的那份生成入口

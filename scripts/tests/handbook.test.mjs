@@ -64,3 +64,17 @@ test("新结构的待确认统一在 全局/待确认.md：库外可以追加，
   assert.equal(checkWrite(found, join(root, "全局/报告/待确认的发现.md")).ok, false);
   assert.equal(checkWrite(found, join(root, "全局/往来记录/客户-远山科技.md")).ok, false, "没登记客户这一类，不新建往来");
 });
+
+test("AGENTS.md 行数只数登记段以外：多登记几类、加工作台段不报，段外自己写太长才提醒", t => {
+  const root = mkdtempSync(join(tmpdir(), "handbook-lines-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  runInitNew(root, { how: "梳理", focus: "客户,产品,学员|学员|在读=进行中；结业=已结束,伙伴", date: "2026-12-05" });
+  const file = join(root, "AGENTS.md");
+  const generated = readFileSync(file, "utf8");
+  assert.ok(generated.split("\n").length > 100, "登记段本身就超过 100 行");
+  const workbench = "<!-- 工作台 开始 -->\n## 工作台\n- 打开工作台：说“打开工作台”\n- 待办以工作台为准\n<!-- 工作台 结束 -->\n";
+  writeFileSync(file, generated + "\n" + workbench);
+  assert.deepEqual(checkKnowledgeBase(root).warnings.filter(w => /AGENTS\.md/.test(w)), []);
+  writeFileSync(file, generated + "\n" + workbench + "## 我加的规矩\n" + "- 一条自己写的规矩\n".repeat(100));
+  assert.ok(checkKnowledgeBase(root).warnings.some(w => /登记段以外有 \d+ 行内容/.test(w)));
+});

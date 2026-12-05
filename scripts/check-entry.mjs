@@ -8,6 +8,20 @@ import { NO_MARK, NO_END, MUST_READ, mustReadPath, managedRange, lineCount, line
 export const TITLE_LIKE = /^(?:\s*|#{1,6}\s.*|>.*)$/;
 /** AGENTS.md 太大：说清先挪哪一节 */
 export const sizeWarning = (text) => `AGENTS.md 有 ${Buffer.byteLength(text)} 字节，超过 ${AGENTS_MAX_BYTES / 1024} KB（Codex 读入口文件连全局规则一共只读 32 KiB，超了后面的会被截掉）：先把知识库那段的“文件开头”一节换成一句“开头格式见 01-AI协作/README.md”，再把“怎么写”里的细则挪进 01-AI协作/README.md；地图、常见任务、怎么读、隐私不挪。工作台段太长交给 boss-workbench 精简；你自己写的部分，问过你再精简`;
+/** 登记段外（老板自己写的、工作台段、助理段）最多多少行；登记段本身随“我关注的”几类变长，不算在内 */
+export const OUTSIDE_MAX_LINES = 100;
+/** 按登记读的库（新结构）：只数登记段外的行；整份仍守 12 KB */
+export function registeredEntryWarnings(agentsText) {
+  if (!agentsText) return [];
+  const out = [];
+  const section = registrationSection(agentsText);
+  const outside = section && !section.problem ? agentsText.slice(0, section.start) + agentsText.slice(section.end) : agentsText;
+  const lines = outside.split(/\r?\n/).filter((l) => l.trim()).length;
+  if (lines > OUTSIDE_MAX_LINES) out.push(`AGENTS.md 登记段以外有 ${lines} 行内容（工作台段、助理段和你自己写的一起算），超过 ${OUTSIDE_MAX_LINES} 行：AI 每次都会读全文，建议精简你自己写的部分；工作台段、助理段太长交给各自的工具精简`);
+  const bytes = Buffer.byteLength(agentsText);
+  if (bytes > AGENTS_MAX_BYTES) out.push(`AGENTS.md 有 ${bytes} 字节，超过 ${AGENTS_MAX_BYTES / 1024} KB（Codex 读入口文件连全局规则一共只读 32 KiB，超了后面的会被截掉）：先精简登记段外你自己写的部分，工作台段、助理段交给各自的工具精简`);
+  return out;
+}
 /** 入口：标记段只能有一个、要有结束；工作台段成对、在知识库段外面；旧段；行数分段算；标记位置；地图位置；路由路径（C19、C17） */
 export function checkEntry(root, agentsText, { structure, layout, onManifest, deferred }, errors, warnings) {
   const section = registrationSection(agentsText);

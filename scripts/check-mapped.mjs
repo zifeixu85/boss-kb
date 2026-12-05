@@ -5,6 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, handbookFormat, isNewSkeleton } from "./mapping.mjs";
 import { walk, hasSecret } from "./check-rules.mjs";
+import { registeredEntryWarnings } from "./check-entry.mjs";
 import { resolveLayout, rel as relOf, read, inFolder, isSensitivePath } from "./lib.mjs";
 
 export const MAPPED_FORMAT = "按登记读";
@@ -83,6 +84,7 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
   }
   if (!agentsText) warnings.push("最外层没有 AGENTS.md：别的对话里的 AI 不知道各样东西在哪。说“检查一下我的知识库”可以补上");
   else if (!/<!--\s*知识库对照 开始/.test(agentsText)) warnings.push("AGENTS.md 里还没有“我的资料在哪”那一段：说“检查一下我的知识库”可以补上");
+  warnings.push(...registeredEntryWarnings(agentsText));
   const result = { root, format: MAPPED_FORMAT, structure: "按登记", errors, warnings, stats: { files: tree.files.length, notes, growth_modules: [], types } };
   if (stage === "quick" && isNewSkeleton(root)) result.conclusion = conclude(root, m, types, tree.files.map((f) => relOf(root, f)), agentsText, errors);
   return result;

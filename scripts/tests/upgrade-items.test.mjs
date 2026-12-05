@@ -282,6 +282,7 @@ test('相邻工作台现有检测器能读回跨领域登记的全部事项', { 
 const tableKb = () => {
   const root = temp();
   put(root, 'README.md', '# 哆啦的库\n\n- 先看全局/当前事项.md。\n- 还没有做过检查升级。\n');
+  put(root, '全局/关于我.md', '# 哆啦\n');
   put(root, '全局/当前事项.md', '# 当前事项\n| 事项 | 状态 |\n|---|---|\n| [改版](../工作/改版/README.md) | 进行中 |\n| [验收](../工作/验收/README.md) | 等人 |\n| [结课](../学习/结课/README.md) | 已结束 |\n');
   for (const d of ['工作/改版', '工作/验收', '学习/结课', '资料与归档/归档/验证/试写文章']) {
     put(root, `${d}/README.md`, `# ${d.split('/').pop()}\n\n## 当前情况\n详见当前事项表。\n\n## 下一步\n待定。\n`);
@@ -326,4 +327,25 @@ test('根 README 写着“还没有做过检查升级”：列进改动清单，
   assert.doesNotMatch(readme, /还没有做过检查升级/);
   assert.match(readme, /^# 哆啦的库\n\n- 先看全局\/当前事项.md。\n- 已做过检查升级（\d{4}-\d{2}-\d{2}），登记在 AGENTS\.md/);
   assert.ok(!plan(root).items.some((i) => i.id === '更新根导航状态'), '改过就不再提');
+});
+
+test('升级完立即复查：不再问换 AGENTS.md 那一段，也没有任何待确认项；真是旧写法时才提议替换', () => {
+  for (const make of [tableKb, () => fixture('事项文件夹写法'), () => fixture('事项最小骨架')]) {
+    const root = make(), p = finalize({ ...scan(root), sets: { 验收: '进行中', 云汀商贸新人培训: '进行中' } });
+    apply(p, { accept: new Set(['all']), backupRoot: temp() });
+    const again = plan(root), text = report(again);
+    assert.match(text.split('\n')[0], /已经整理好，没有要补的/, text);
+    assert.match(text, /要你定的：\n（没有）/);
+    assert.doesNotMatch(text.split('—— 下面')[0], /换成新的|拿不准|同意我|我收到你的回答才动手/);
+    assert.deepEqual(again.uncertain, []);
+    assert.deepEqual(apply(again, { accept: new Set(['all']), dryRun: true }).todo, [], '复查不该再有要写的');
+  }
+  // 只差空白不算旧写法
+  const root = tableKb(); apply(finalize({ ...scan(root), sets: { 验收: '进行中' } }), { accept: new Set(['all']), backupRoot: temp() });
+  const f = join(root, 'AGENTS.md'), text = readFileSync(f, 'utf8');
+  writeFileSync(f, text.replace('## 我的资料在哪（给 AI 看）', '## 我的资料在哪（给 AI 看）   \n'));
+  assert.match(report(plan(root)).split('\n')[0], /已经整理好，没有要补的/);
+  // 真是旧写法：提议替换
+  writeFileSync(f, text.replace(/- 成果放在对象自己的成果文件夹。[^\n]*\n/, ''));
+  assert.match(report(plan(root)), /把 AGENTS\.md 里“我的资料在哪”那一段换成新的/);
 });

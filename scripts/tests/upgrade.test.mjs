@@ -389,7 +389,7 @@ test("升级检查：给老板看的清单先说结论，再列要他定的事�
   apply(plan(own), { backupRoot: backupRoot() });
   assert.equal(readMapping(own).positions.你是谁这一页.from, "登记");
   const done = report(plan(upgraded("新结构")));
-  assert.match(done, /^结论：(共认出 \d+ 件事[^。]*。)?都对得上，不用改什么。/);
+  assert.match(done, /^结论：(共认出 \d+ 件事[^。]*。)?已经整理好，没有要补的。/);
 });
 
 test("升级检查：老板不同意改 AGENTS.md（--no-map）就暂缓整次写入", () => {
@@ -913,7 +913,7 @@ test("新结构：建库时就登记好——项目、客户、产品（产品�
   assert.deepEqual(m.classes.map((c) => [c.type, c.folder, c.confirm, c.custom]), [["项目", "02-项目", "已确认", false], ["客户", "10-客户", "已确认", false], ["产品", "03-生意/产品与服务", "已确认", false]]);
   assert.deepEqual(Object.entries(m.positions).filter(([, p]) => p.from === "登记").map(([k, p]) => `${k}=${p.path}`), ["关于我=01-关于我", "助理=助理", "报告=90-日志与报告", "原件=99-原始材料", "收件箱=00-收件箱", `${LOG_KEY}=90-日志与报告/往来记录`]);
   const text = report(plan(root));
-  assert.ok(text.startsWith("结论：都对得上，不用改什么。"));
+  assert.match(text, /^结论：(共认出 \d+ 件事[^。]*。)?已经整理好，没有要补的。/);
   assert.deepEqual(apply(plan(root), { backupRoot: backupRoot() }).todo, []);
   assert.deepEqual(checkKnowledgeBase(root).errors, []);
   assert.deepEqual(checkKnowledgeBase(root).warnings, [], "刚建好的空库不提醒“一个也没找到”");
@@ -1356,7 +1356,7 @@ test("先梳理再搭：--focus 只建老板在管的几类——学员是自己
   const c = checkKnowledgeBase(root, { stage: "quick" }).conclusion;
   assert.doesNotMatch(c, /还没有一个/, "有一个学员就算有了对象");
   assert.doesNotMatch(c, /产品/, "不管产品的不要求产品");
-  assert.ok(report(plan(root)).startsWith("结论：共认出 2 件事：2 个学员。都对得上，不用改什么。"), report(plan(root)));
+  assert.ok(report(plan(root)).startsWith("结论：共认出 2 件事：2 个学员。已经整理好，没有要补的。"), report(plan(root)));
 });
 
 test("先梳理再搭：--focus 写错的都说清楚——自己的一类没写状态对照、状态对到没有的阶段、项目换文件夹、占了固定层、重名、保留的名字", () => {

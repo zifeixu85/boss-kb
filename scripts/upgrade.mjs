@@ -394,7 +394,8 @@ export function scan(rootIn) {
   };
   for (const key of ["关于我", "收件箱", "原件", "报告"]) {
     const cur = mapping.positions[key];
-    if (cur.from === "登记") positions.push({ key, path: cur.path, state: exists(cur.path) ? "已登记" : "登记的找不到了" });
+    // 原件不问、不建（约定 11.1）：登记了还没用上的，照旧算用到时再建，复查不当成缺口
+    if (cur.from === "登记") positions.push({ key, path: cur.path, state: exists(cur.path) ? "已登记" : key === "原件" ? "用到时再建" : "登记的找不到了" });
     else if (key === "报告" && projectTeam && !noRead.includes("报告")) {
       const found = dirs.some(d => d.rel === "报告");
       positions.push({ key, path: "报告", state: found ? "叫法不一样" : "没有", why: "总助已经在用最外层的 报告 文件夹，接着用它" });
@@ -586,6 +587,16 @@ function tableRowsOf(text) {
   return rows;
 }
 
+/** 两段“我的资料在哪”是不是一回事：去掉空白差异、不计行序 */
+const blockLines = (text) => text.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).sort();
+function sameBlock(agentsText, block) {
+  const m = agentsText.match(MAP_START_RE);
+  const end = m ? agentsText.indexOf(MAP_END, m.index) : -1;
+  if (!m || end < 0) return false;
+  const a = blockLines(agentsText.slice(m.index, end + MAP_END.length)), b = blockLines(block);
+  return a.length === b.length && a.every((l, i) => l === b[i]);
+}
+
 export function finalize(draft) {
   const root = resolve(draft.root);
   const exists = (p) => existsSync(join(root, p));
@@ -732,6 +743,8 @@ export function finalize(draft) {
   const agents = join(root, "AGENTS.md");
   plan.hasAgents = isFile(agents);
   plan.hasBlock = plan.hasAgents && MAP_START_RE.test(readFileSync(agents, "utf8"));
+  // 已有的“我的资料在哪”和这次要写的只差空白、行序时，算已经是新写法，复查不再问要不要换
+  plan.blockSame = plan.hasBlock && sameBlock(readFileSync(agents, "utf8"), agentsBlock(plan, new Set(["all"])));
   const listed = plan.classes.filter((c) => c.state !== "没有" || exists(c.folder));
   const recognized = new Set(listed.flatMap((c) => listObjects(root, c).flatMap((o) => [o.rel, /\/README\.md$/i.test(o.rel) ? dirname(o.rel) : o.rel])));
   plan.uncertain = (plan.uncertain || []).filter((u) => !recognized.has(u.rel));
@@ -888,7 +901,8 @@ export function agentsBlock(plan, accept = new Set()) {
   const parts = [];
   if (inFile.length) parts.push(`${inFile.join("、")}的新往来记在各自文件的“往来记录”末尾，只加一行`);
   for (const c of external) parts.push(`${c.type}的新往来记在各自 README.md 同目录的“${c.names.sections.往来记录}”，照原有日期排法在前或在后追加；单文件没有外置记录的用正文往来小节，旧记录不改`);
-  const filled = plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
+  // 以前升级时已经补过开头字段的（登记里有“升级补字段的原有文件”），复查时这句照留，不来回改
+  const filled = (plan.upgradedOriginals || []).length > 0 || plan.classes.some((c) => c.fills?.some((f) => f.value)) && (accept.has("all") || [...accept].some((id) => id.startsWith("补状态-")));
   if (apart.length) parts.push(`${apart.join("、")}是我原有的文件，${filled ? "除了升级检查时我同意补的开头字段，" : ""}AI 只读不改，新的往来写到 \`${log}/<类型>-<名称>.md\``);
   if (!parts.length) parts.push(`写不进原文件的往来，放到 \`${log}/<类型>-<名称>.md\``);
   lines.push(`- 往来记录记在哪：${parts.join("；")}。`);
@@ -974,9 +988,10 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const unit = { 项目: "件", 客户: "家" };
   const have = counted.length ? `${counted.map((c) => `${c.type} ${c.count} ${unit[c.type] || "个"}`).join("、")}我都认出来了` : empty.length ? `${empty.join("、")}放哪已经清楚，只是里面现在还是空的` : "项目、客户这些我一类也没认出来";
   const uncertainPaths = new Set([...(plan.uncertain || []).map((u) => u.rel), ...unsure.map((u) => u.rel), ...seen.flatMap((c) => (c.others || []).map((o) => o.folder))]);
-  const settled = !uncertainPaths.size && !plan.profileChanges && !lack.length && !none.length && !decide.length && !fillItems.length;
-  const allSet = settled && plan.hasBlock;
-  const verdict = allSet ? `都对得上，不用改什么。${have}。`
+  // 要单独点名才建的（关于我等）不算待确认：复查时只提一句，不挡“已经整理好”
+  const settled = !uncertainPaths.size && !plan.profileChanges && !lack.length && !none.some((i) => !named.includes(i)) && !decide.length && !fillItems.length;
+  const allSet = settled && plan.hasBlock && (plan.blockSame || !map);
+  const verdict = allSet ? `已经整理好，没有要补的。${have}。`
     : settled ? `各样东西在哪已经登记好了，可以直接接工作台。${have}。只剩一件小事要你定。`
     : `不用搬、不用改名，原地登记，确认后补齐对象开头的标准字段，再接工作台。${have}${renamedNames.length ? `；${renamedNames.join("、")}只是放的地方或叫法和默认的不一样` : ""}${builds.length ? `；${builds.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有，我按你库的习惯新建` : ""}${named.length ? `；${named.map((i) => i.id.replace(/^建-/, "")).join("、")}现在没有` : ""}。`;
   const has = (k) => { const p = plan.positions.find((x) => x.key === k); return p && (!["没有", "登记的找不到了"].includes(p.state) || builds.some((i) => i.id === `建-${k}`)); };
@@ -1005,7 +1020,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   asks.push(...decide);
   const writeParts = [
     plan.profileChanges ? `把我认的（见下面“我是这样认的”）写成登记，${plan.profile ? `写进 ${plan.profileTarget}（只动登记那几节）` : plan.hasAgents ? "在你的 AGENTS.md 里加一段登记" : `新建一份 ${plan.profileTarget}`}` : null,
-    !map || allSet ? null : plan.hasBlock ? "把 AGENTS.md 里“我的资料在哪”那一段换成新的" : plan.hasAgents ? "在你的 AGENTS.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）" : "新建一份 AGENTS.md，说明各样东西在哪（全文在最后）",
+    !map || allSet || plan.blockSame ? null : plan.hasBlock ? "把 AGENTS.md 里“我的资料在哪”那一段换成新的" : plan.hasAgents ? "在你的 AGENTS.md 末尾加一段，说明各样东西在哪（全文在最后，原有内容一字不动）" : "新建一份 AGENTS.md，说明各样东西在哪（全文在最后）",
     readmeLine ? `${readmeLine.say}` : null,
     fillItems.length ? "把缺的类型、名称、状态、更新、确认、隐私六项补到文件开头，来源有原件才补，没有原件就不补这一行，已有来源沿用；在 AGENTS.md 里的登记中记下补过字段的原有文件，不把整份内容抬成已确认。拿不准的整份先不写。写前备份，正文一个字不动；以后以开头字段为准，AI 改状态就改开头，正文旧状态行可顺手改成一致，读取不依赖它" : null,
   ].filter(Boolean);
@@ -1015,7 +1030,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const whys = [...new Set(builds.map((i) => i.why).filter(Boolean))];
   if (builds.length) asks.push(`我会新建 ${builds.length} 个文件夹（“都按你说的办”就包含）：${builds.map((i) => `${i.id.replace(/^建-/, "")}放在 ${i.mkdir}——${use[i.id]}`).join("；")}。${whys.length ? `放这里是因为${whys.join("；")}。` : ""}${builds.length > 1 ? "不要哪个" : "不要"}就说${builds.map((i) => `“${i.id.replace(/^建-/, "不建")}”`).join("或")}；想放别处，告诉我放哪。`);
   if (skipped.length) asks.push(`你说了先不建：${skipped.map((i) => i.id.replace(/^建-/, "")).join("、")}。工作台上对应那一页先用不了，以后说${skipped.map((i) => `“${i.id.replace(/^建-/, "建")}”`).join("或")}再补。`);
-  if (named.length) asks.push(`${named.map((i) => `${i.id.replace(/^建-/, "")}（${i.mkdir}）`).join("、")}现在没有，这次不替你建；要建请单独说“建${named[0].id.replace(/^建-/, "")}”。`);
+  if (named.length && !allSet) asks.push(`${named.map((i) => `${i.id.replace(/^建-/, "")}（${i.mkdir}）`).join("、")}现在没有，这次不替你建；要建请单独说“建${named[0].id.replace(/^建-/, "")}”。`);
   if (lack.length) asks.push(`要不要补${lack.map((i) => i.id === "补总目录" ? "一张总目录 index.md（每个对象一行、链到原文件）" : i.say).join("、")}？`);
   out.push("要你定的：");
   if (asks.length) asks.forEach((x, i) => out.push(`${i + 1}. ${x}`)); else out.push("（没有）");
@@ -1024,7 +1039,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const leaning = unsure.filter((u) => /没续|没再合作|有点悬/.test(u.seen));
   const rec = leaning.map((u) => `${u.name}算${lean(u)}`);
   if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”${rec.length ? `（${leaning.map((u) => `${u.name}${lean(u) === "已结束" ? "原文说已经没续了" : "还没说结束"}`).join("，")}；照你的实际情况改。）` : ""}${builds.length ? `这句话包含新建${builds.map((i) => i.id.replace(/^建-/, "")).join("、")}，不包含新建别的文件夹` : "这句话不包含新建文件夹"}，也不替你决定拿不准的事项或状态。也可以只挑几条。我收到你的回答才动手。`);
-  else out.push("", "你确认以后我才动手。");
+  else out.push("", allSet ? `没有要你确认的，这次什么都不用改。${named.length ? `（${named.map((i) => i.id.replace(/^建-/, "")).join("、")}还没有，想建再单独说“建${named[0].id.replace(/^建-/, "")}”。）` : ""}` : "你确认以后我才动手。");
   out.push("");
 
   // 长清单放在要你定的后面（外测 A1：要选的在最前）

@@ -1,8 +1,8 @@
 # 老板知识库（boss-kb）
 
-3.4.2 · 体检认出还没登记的手册库和自有库，提示怎么接上。
+3.4.3 · 示例换成虚构人物，待确认和往来记录位置统一，装好新开对话就能用。
 
-3.3.0 · 从零建库默认采用航海手册结构；已有库继续按原登记读写。
+最近几版：3.4.2 体检认出还没登记的库；3.4.1 首轮分批读足资料；3.4.0 助理放根目录、成果放 output；3.3.0 从零建库默认用航海手册结构；3.2.0 知识库登记并入 AGENTS.md。完整记录见文末。
 
 
 先读你已有的资料（飞书、钉钉、微信、电脑里的文件夹、笔记软件），给你看它读到了什么，你确认后按你实际在管的东西，整理成一个“文件夹 + Markdown”的知识库；资料里没有的才问你。Codex、Claude Code 和[老板工作台](https://github.com/zifeixu85/boss-workbench)都能读。
@@ -46,25 +46,26 @@
 
 ## 安装
 
-要求：Node.js 18 以上、git。命令里写 `"$HOME/..."`，Mac 的终端和 Windows 的 PowerShell 都认（PowerShell 不会把 `~` 展开给 git、node）。
+要求：Node.js 18 以上。
 
-**Codex**：
+**学员（推荐）**：拿到课程发的 `boss-kb.zip`，直接拖进 Codex 的对话框，说：
+
+> 这个压缩包是课程工具「老板知识库」，帮我装好，所有项目都能用。
+
+AI 会把压缩包解到临时文件夹，用里面的 `scripts/install.mjs --skill-only` 先预演、再安装（Codex 和 Claude Code 的技能文件夹都会装上），装完删掉临时文件。不用自己敲命令，也不用会 git。
+
+装好以后**新开一个对话**就能用：输入 `$boss-kb`（Claude Code 里是 `/boss-kb`），说“帮我建知识库”。新对话里看不到 boss-kb，再完全退出 Codex 重开。
+
+默认就在知识库项目里用，安装和建库收尾不要求再做别的设置。安装细节和卸载见 [references/安装与全局规则.md](references/安装与全局规则.md)；卸载也可以直接对 AI 说“卸载老板知识库”，它用 `install.mjs --uninstall` 先预演给你看。你的知识库一个文件都不会动。
+
+**开发者**：要跟着仓库改代码的，再用 git（命令里写 `"$HOME/..."`，Mac 终端和 Windows PowerShell 都认）。当前开发分支是 `feat/single-source`，稳定版在 `main`：
 
 ```bash
-git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.agents/skills/boss-kb"
+git clone -b feat/single-source https://github.com/zifeixu85/boss-kb.git "$HOME/.agents/skills/boss-kb"   # Codex
+git clone -b feat/single-source https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb"   # Claude Code
 ```
 
-**Claude Code**：
-
-```bash
-git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb"
-```
-
-装好以后**新开一个对话**，输入 `$boss-kb`（Claude Code 里是 `/boss-kb`），说“帮我建知识库”。
-
-默认就在知识库项目里用，安装和建库收尾不要求再做别的设置。安装细节和卸载见 [references/安装与全局规则.md](references/安装与全局规则.md)。
-
-用 `git clone` 装的，卸载就两步：删掉全局规则文件（Codex 是 `~/.codex/AGENTS.md`，Claude Code 是 `~/.claude/CLAUDE.md`）里 `<!-- boss-kb 老板知识库 开始 -->` 到 `<!-- boss-kb 老板知识库 结束 -->` 这一段，再删掉 `boss-kb` 和生成的 `my-kb` 这两个文件夹（`~/.agents/skills/` 下，装了 Claude Code 的还有 `~/.claude/skills/` 下）。你的知识库一个文件都不会动。
+用 `git clone` 装的，卸载就两步：删掉全局规则文件（Codex 是 `~/.codex/AGENTS.md`，Claude Code 是 `~/.claude/CLAUDE.md`）里 `<!-- boss-kb 老板知识库 开始 -->` 到 `<!-- boss-kb 老板知识库 结束 -->` 这一段（开启过跨项目读写才有），再删掉 `boss-kb` 和生成的 `my-kb` 这两个文件夹（`~/.agents/skills/` 下，装了 Claude Code 的还有 `~/.claude/skills/` 下）。
 
 ## 常用说法
 
@@ -83,8 +84,8 @@ git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb
 
 ## 现在的状态
 
-- 版本：3.4.2（写在 SKILL.md 开头的 metadata.version，每次发包涨：修补涨第三位，加功能涨第二位，知识库格式变了涨第一位；手册结构标为 `老板知识库/4`，编号库继续认 /3）。作者 A梦 (ameng)，Apache-2.0，自由使用和分享，请保留署名。
-- 脚本只用 Node 自带功能，自动测试 432 项（提供旧九层示例库时可全部运行）：`node --test scripts/tests/*.test.mjs`。相邻工作台尚未同步时，规则逐行一致性检查会报差异，需按下文同步。
+- 版本：3.4.3（写在 SKILL.md 开头的 metadata.version，每次发包涨：修补涨第三位，加功能涨第二位，知识库格式变了涨第一位；手册结构标为 `老板知识库/4`，编号库继续认 /3）。作者 A梦 (ameng)，Apache-2.0，自由使用和分享，请保留署名。
+- 脚本只用 Node 自带功能，自动测试 434 项（提供旧九层示例库时可全部运行）：`node --test scripts/tests/*.test.mjs`。相邻工作台尚未同步时，规则逐行一致性检查会报差异，需按下文同步。
 - 用虚构老板的资料从头模拟建库，测过多轮。**真人老板、Windows、干净电脑都还没实测**；用到的问题欢迎提 issue。
 
 ## 搭配使用
@@ -131,6 +132,18 @@ git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb
 
 上一版登记过但没建这两个文件夹的库，再说一次“检查一下我的知识库”或直接说“建报告”“建收件箱”，就补建并更新登记和 AGENTS.md 那一段，别的不重做。登记格式和同步给工作台的规则文件都没变。
 
+## 3.2.0 · 知识库登记并入 AGENTS.md（2026-12-02）
+
+登记（各样东西在哪、每类怎么认、建到哪一步）写进 `AGENTS.md` 里 `<!-- boss-kb:registration:start -->` 和 `<!-- boss-kb:registration:end -->` 两行之间，不再单放一份档案。旧的 `知识库档案.md`、`01-AI协作/建库档案.md` 照样认；两处都有时以 AGENTS.md 里的为准，升级检查提示单独那份可以收掉。
+
+## 3.3.0 · 从零建库默认用航海手册结构（2026-12-02）
+
+新建的库按《个人助理航海手册》：`全局/`、`工作/<领域>/<事项>/`、`规范/`、`data/原始资料/`，管客户才建 `客户/`；格式记为 `老板知识库/4`。已有的编号库（`老板知识库/3`）按原登记继续用，要新建同款显式传 `--numbered`。
+
+## 3.4.0 · 助理放根目录、成果放 output（2026-12-03）
+
+手册库在根目录预留 `助理/`，花名册和位置登记留给 boss-team（老板助理团）补。每个事项、客户的成果放在自己的 `output/`；已有的 `产出/`、`草稿/` 沿用。工作台只列能打开的成果。
+
 ## 3.4.1 · 首轮分批读足资料（2026-12-03）
 
 候选充足时，本人和生意、当前事项、客户或合作往来、团队分工四类各至少 3 份有正文的来源，近 30 天至少 5 场不同会议（逐字稿优先，只有纪要就标明），合计至少 20 份不同来源。相关候选不足就读尽可读的并说明缺口。首轮最多 60 份，约 10 份一批，报进度后直接继续。飞书另核对 Wiki 指向的底层文件、普通与多维表格、妙记。画像附已读和未读类别，可回“再读一批”继续。
@@ -138,3 +151,12 @@ git clone https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb
 ## 3.4.2 · 体检认出未登记的知识库（2026-12-03）
 
 普通体检、`--stage quick` 和 `--stage connect` 都先辨认目录。手册库和自有库还没登记时，结果给出 `registered: false` 和下一步“检查一下我的知识库”。空目录和只有零散文件的目录提示建库，两种情况都退出 0。已登记库继续按登记查，旧九层库缺层仍报出。
+
+## 3.4.3 · 示例换成虚构人物、位置统一（2026-12-05）
+
+- 命令示例和测试里的示例人物换成虚构人物“哆啦”和他的虚构客户；一处花艺实测案例连同客户、产品、人名改成虚构的“晴川花艺”。
+- 待确认的事统一在 `全局/待确认.md`（建库时已建好），写不进原文件的往来统一在 `全局/往来记录/`；旧编号库的 `90-日志与报告/待确认的发现.md` 作为旧结构保留。库外写入检查认出 `全局/待确认.md`。
+- 说明里的旧层号（01、02、03、05、10、90）改成新结构的位置，旧编号库留对照；生意总览在 `工作/经营/`，判断规则在 `规范/`；对象链接统一链到它的 `README`。
+- 建助理的工具统一叫 boss-team（老板助理团）；`助理/` 由 boss-team 建，boss-kb 只登记。
+- 新结构的 `AGENTS.md` 没有单独的地图；体检只数登记段以外的行（超过 100 行才提醒），多登记几类、加工作台段不再误报。
+- 装好不用重启：新开一个对话就能用，看不到再完全退出 Codex 重开。README 的安装改成拖压缩包给 AI 装，开发者 clone 放后面。

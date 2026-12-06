@@ -23,7 +23,7 @@ const copy = () => { const root = join(temp(), '小周'); cpSync(join(here, 'fix
 const read = (root, rel) => readFileSync(join(root, rel), 'utf8');
 const write = (root, rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
 const snapshot = (root, rel = '') => Object.fromEntries(readdirSync(join(root, rel)).flatMap((n) => {
-  const r = join(rel, n); return statSync(join(root, r)).isDirectory() ? Object.entries(snapshot(root, r)) : [[r, read(root, r)]];
+  const r = rel ? `${rel}/${n}` : n; return statSync(join(root, r)).isDirectory() ? Object.entries(snapshot(root, r)) : [[r, read(root, r)]]; // 键一律用 /，Windows 上也一样
 }));
 const draft = (root) => {
   const p = scan(root);
@@ -291,7 +291,15 @@ test('动态和标准独立往来同样可写，照原排法追加，未登记�
     const c = readMapping(root).classes[0];
     assert.match(readObjectSections(root, rel.replace('动态.md', 'README.md'), c).往来记录.text, /新往来/);
     write(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('| 可写 | 是 |', '| 可写 | 否 |'));
-    assert.equal(can(root, rel).ok, false);
+    const denied = can(root, rel);
+    assert.equal(denied.ok, false);
+    // 外测 P1-2：工作台 pa-update 只拿到“这类还没登记可写”，老板不知道怎么办。拒绝要说清为什么只读、下一步怎么做、给一句确认话
+    assert.match(denied.why, /只读/);
+    assert.match(denied.why, /升级/);
+    assert.match(denied.why, /## 叫法：项目/);
+    assert.match(denied.why, /\| 可写 \| 是 \|/);
+    assert.match(denied.why, /“[^”]*项目[^”]*”/, '给一句老板可以直接回的确认话');
+    assert.match(denied.why, /boss-kb|检查一下我的知识库/);
   }
   const root = temp(); runInitNew(root, { numbered: true, how: '空' });
   write(root, '02-项目/甲/README.md', '---\n类型: 项目\n名称: 甲\n状态: 进行中\n---\n');

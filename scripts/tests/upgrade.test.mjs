@@ -37,7 +37,8 @@ function hashes(root) {
   walk("");
   return out;
 }
-const cli = (...args) => spawnSync(process.execPath, [join(SCRIPTS, "upgrade.mjs"), ...args], { encoding: "utf8", env: { ...process.env, HOME: mkdtempSync(join(tmpdir(), "boss-kb-home-")), USERPROFILE: "" } });
+// 临时的用户文件夹：Windows 上 homedir() 读 USERPROFILE，空着会报 uv_os_homedir ENOENT（外测 Windows 单测），两个都指到同一处
+const cli = (...args) => { const home = mkdtempSync(join(tmpdir(), "boss-kb-home-")); return spawnSync(process.execPath, [join(SCRIPTS, "upgrade.mjs"), ...args], { encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } }); };
 
 // ---------- 对照表怎么读 ----------
 
@@ -103,7 +104,8 @@ test("对照表：表头改了、类型名不能用、文件夹指到外面、�
   const m = readMapping(root);
   assert.equal(m.positions.关于我.path, "01-关于我", "指到外面的不采用，回到默认");
   assert.deepEqual(m.classes.map((c) => [c.type, Boolean(c.customType)]), [["员工", true], ["客户", false]], "类型库里没有的“员工”是自定义的一类");
-  assert.equal(m.problems.length, 5);
+  assert.equal(m.problems.length, 4);
+  assert.ok(m.warnings.some((w) => w.includes("“仓库”") && w.includes("可以保留")), "“位置”表里不认识的一行（多半是别的工具登记的）只提醒，不算登记出错（外测 P1-1）");
   assert.ok(m.problems.some((p) => p.includes("收件箱") && p.includes("保留的名字")));
   assert.ok(m.problems.some((p) => p.includes("a=成交")));
   editRegistration(root, "## 我关注的\n\n| 类别 | 文件夹 | 确认 |\n|---|---|---|\n| 项目 | 02-项目 | 已确认 |\n");

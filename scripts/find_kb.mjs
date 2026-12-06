@@ -273,6 +273,19 @@ export function checkWrite(r, raw) {
 }
 
 /**
+ * 这类登记的是只读时怎么跟老板说（外测 P1-2：工作台 pa-update 只拿到“这类还没登记可写”，老板不知道下一步）。
+ * 只读是升级时的安全默认，不自动改成可写；说清为什么、给一句老板可以直接回的确认话、确认后怎么登记。
+ */
+export function readOnlyWhy(type, meanwhile) {
+  return [
+    `这是老板原有的${type}文件，AGENTS.md 里登记的是只读，这次没写：升级时老板原有的结构默认只读，免得 AI 改坏他自己写的文件。`,
+    `下一步：先问老板一句——“以后${type}的新进展，可以直接记进它原来的动态或往来记录吗？写前备份，原有文字一字不动。”`,
+    `老板可以直接回：“${type}可以直接写。”同意后在 AGENTS.md 的“## 叫法：${type}”表里加一行“| 可写 | 是 |”；可以请 boss-kb 代加（在知识库项目里说“检查一下我的知识库，${type}设成可写”，它会先预览再写）。`,
+    meanwhile,
+  ].filter(Boolean).join("");
+}
+
+/**
  * 按登记读的知识库（老板自己的结构）里，库外能写哪里（约定 9.5）：收件箱新建一份；
  * 登记的往来记录文件夹里一个对象一份；老板标了“可写”的那一类，才往对象自己的文件里记。
  */
@@ -304,7 +317,7 @@ function checkWriteMapped(r, raw) {
     return /\.md$/i.test(file) && !/[\\/]/.test(file) && norm(join(dirname(o.rel), file)) === norm(rel) ? [{ c, o }] : [];
   }));
   if (externalOwners.length) {
-    if (!externalOwners.every(({ c }) => writable(c) || (isNewSkeleton(r.root) && !c.custom))) return no("这类还没登记可写；确认后才能往独立记录文件里追加。");
+    if (!externalOwners.every(({ c }) => writable(c) || (isNewSkeleton(r.root) && !c.custom))) return no(readOnlyWhy(externalOwners.find(({ c }) => !writable(c))?.c.type || "这类", `老板同意前，新往来先写到登记的往来记录文件夹（${pos[LOG_KEY].path}）。`));
     if (!exists) return no("同目录的往来记录文件现在没有，先回知识库确认要建的文件。");
     try {
       const { prepend } = logOrder(readText(abs));
@@ -335,7 +348,7 @@ function checkWriteMapped(r, raw) {
     if (sibling) return no(`往来记录写在同目录 ${sibling}，请检查那份文件的写入位置；不往 README 里另加一节。`);
     // 默认写法的那几类里，开头写着这一类“类型”的文件是照本 Skill 的格式建的：往来直接记在它的“往来记录”末尾
     if (isNewSkeleton(r.root) && owners.every((c) => !c.custom) && fm?.["类型"] === cls.type) return yes("可以追加：只在“往来记录”这一节最后一行后面加一行（没有这一节，就新加一节“## 往来记录”，放在“## 来源”前面）。写之前重读一遍，不改别的行，不整份重写。", copies);
-    if (!owners.every((c) => writable(c))) return no(`这是老板原有的${cls.type}文件，登记的是只读，不往里写：新往来写到“${logFileFor(m, cls, objName)}”。`);
+    if (!owners.every((c) => writable(c))) return no(readOnlyWhy(cls.type, `老板同意前，新往来写到“${logFileFor(m, cls, objName)}”。`));
     const where = cls.names.sections["往来记录"];
     return yes(where === DATED_HEADINGS
       ? "可以追加：老板登记了这一类可写。在最后一个带日期的小标题那一段后面，加一个带今天日期的小标题，下面写这次的往来；不改别的。"

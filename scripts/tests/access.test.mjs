@@ -5,7 +5,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, symlinkSync, realpathSync, lstatSync, copyFileSync } from "node:fs";
-import { join, dirname, relative } from "node:path";
+import { join, dirname, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -144,8 +144,9 @@ test("编码：UTF-8 带 BOM 照读并保留 BOM；UTF-16、GBK 拒绝", () => {
 test("路径：去引号、展开 ~、Mac 终端的转义空格、去掉末尾斜杠", () => {
   const s = sandbox();
   assert.equal(normalizeInputPath(`"${s.kb}/"`), s.kb);
-  assert.equal(normalizeInputPath(`'${s.kb.replace(/ /g, "\\ ")}'`), s.kb);
-  assert.equal(normalizeInputPath("  “/a/b”  "), "/a/b");
+  // 反斜杠转义空格是 Mac 终端的写法；Windows 上反斜杠是路径分隔符，不去转义
+  if (process.platform !== "win32") assert.equal(normalizeInputPath(`'${s.kb.replace(/ /g, "\\ ")}'`), s.kb);
+  assert.equal(normalizeInputPath("  “/a/b”  "), resolve("/a/b"), "去中文引号；Windows 上 /a/b 解析到当前盘");
   assert.ok(!normalizeInputPath("~/x").startsWith("~"));
   s.cleanup();
 });

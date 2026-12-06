@@ -2,7 +2,7 @@
 import { readdirSync, lstatSync } from 'node:fs';
 import { join, dirname, posix } from 'node:path';
 import { safeRel, sections } from './mapping.mjs';
-import { linksIn, wikiLinksIn, stripCode, stripInline } from './lib.mjs';
+import { linksIn, wikiLinksIn, stripCode, stripInline, isUrlLike, isDrivePath } from './lib.mjs';
 
 export const SOURCE_LIMIT = 5;
 const MATERIAL_DIRS = ['资料', '原件', '原始资料', '原始材料', '附件'];
@@ -40,7 +40,7 @@ export function originalSources(root, rel, body, cls, { rawRoot = '99-原始材�
     for (const name of MATERIAL_DIRS) walk(posix.join(dir, name));
   }
   const resolveLink = (target, wiki) => {
-    if (/^(?:[a-z][a-z0-9+.-]*:|[\\/])/i.test(target)) return null;
+    if (isUrlLike(target) || isDrivePath(target) || /^[\\/]/.test(target)) return null; // 网址和绝对路径（含 Windows 盘符）不算资料目录里的原件
     const local = posix.normalize(posix.join(dir, target));
     const fromRoot = posix.normalize(target);
     const candidates = wiki && !/^\.\.?\//.test(target) ? [fromRoot, local] : [local, fromRoot];

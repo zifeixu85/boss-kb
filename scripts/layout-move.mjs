@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, renameSync, readFileSync, realpathSync, mkdirSy
 import { join, posix, dirname } from 'node:path'
 import { resolveRegistration, registrationSection, putRegistration } from './registration.mjs'
 import { readMapping, listObjects } from './mapping.mjs'
-import { resolveLayout } from './lib.mjs'
+import { resolveLayout, isUrlLike, isDrivePath } from './lib.mjs'
 import { locations, writeTextAtomic, readRuleText } from './access-lib.mjs'
 
 const inside = (path, dir) => path === dir || path.startsWith(dir + '/')
@@ -40,7 +40,7 @@ function updateLinks(text, file, moved) {
   const nextFile = moved(file)
   const update = (target, wiki) => {
     const parts = /^([^#?|]*)([\s\S]*)$/.exec(target)
-    if (!parts[1] || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) return target
+    if (!parts[1] || isUrlLike(target) || isDrivePath(target) || /^\/\//.test(target)) return target
     let decoded
     try { decoded = decodeURIComponent(parts[1]) } catch { return target }
     const rooted = decoded.startsWith('/') || wiki && !/^\.{1,2}\//.test(decoded)

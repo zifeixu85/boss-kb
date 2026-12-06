@@ -2,10 +2,10 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, existsSync, symlinkSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { scan, finalize, apply, report } from '../upgrade.mjs';
+import { scan, finalize, apply, report, profileSections } from '../upgrade.mjs';
 import { readMapping, listObjects } from '../mapping.mjs';
 import { checkKnowledgeBase } from '../check.mjs';
 
@@ -267,7 +267,7 @@ test('老板在草案里把候选加入登记后，不再重复问同一路径�
 });
 
 test('相邻工作台现有检测器能读回跨领域登记的全部事项', { skip: !existsSync(workbenchCheck) }, async () => {
-  const { checkKb, objectFiles } = await import(workbenchCheck);
+  const { checkKb, objectFiles } = await import(pathToFileURL(workbenchCheck).href);
   for (const [fixtureName, count] of [['事项文件夹写法', 4], ['事项最小骨架', 2]]) {
     const root = fixture(fixtureName); apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
     const c = readMapping(root).classes[0];
@@ -335,7 +335,12 @@ test('升级完立即复查：不再问换 AGENTS.md 那一段，也没有任何
     apply(p, { accept: new Set(['all']), backupRoot: temp() });
     const again = plan(root), text = report(again);
     assert.match(text.split('\n')[0], /已经整理好，没有要补的/, text);
-    assert.match(text, /要你定的：\n（没有）/);
+    // 外测 P2：复查什么都不用改时收短——不摆空的“要你定的”，不再列一遍要写的全文
+    assert.doesNotMatch(text, /要你定的：/);
+    assert.match(text, /没有要你确认的，这次什么都不用改/);
+    const full = report(again, { full: true, accept: new Set(['all']) });
+    assert.doesNotMatch(full, /都按你说的办时/);
+    assert.match(full, /登记和 AGENTS\.md 里那一段都已是最新/);
     assert.doesNotMatch(text.split('—— 下面')[0], /换成新的|拿不准|同意我|我收到你的回答才动手/);
     assert.deepEqual(again.uncertain, []);
     assert.deepEqual(apply(again, { accept: new Set(['all']), dryRun: true }).todo, [], '复查不该再有要写的');
@@ -348,4 +353,113 @@ test('升级完立即复查：不再问换 AGENTS.md 那一段，也没有任何
   // 真是旧写法：提议替换
   writeFileSync(f, text.replace(/- 成果放在对象自己的成果文件夹。[^\n]*\n/, ''));
   assert.match(report(plan(root)), /把 AGENTS\.md 里“我的资料在哪”那一段换成新的/);
+});
+
+// 外测 P1-11：真实大库里每个项目下都有一份 对标/对标链接.md，被当成 4 个都叫“对标”的项目；领域里的“小红书/复盘”被登记成全库的报告位置
+test('每件事里同名的资料子目录不算一件件事；领域里的复盘文件夹不当报告位置', () => {
+  const root = fixture('升级-大库对标');
+  const p = plan(root);
+  const names = objects(root, p).map((o) => o.name).sort();
+  assert.deepEqual(names, ['公众号改版', '小红书起号', '线下课筹备', '视频号试水'].sort());
+  assert.ok(!names.includes('对标'));
+  assert.deepEqual(p.uncertain, [], '认对了就不再一份份问');
+  const report = p.positions.find((x) => x.key === '报告');
+  assert.notEqual(report.path, '小红书/复盘');
+  assert.equal(report.path, '全局/报告');
+  assert.equal(report.state, '没有');
+});
+
+test('最外层或“全局”里的复盘、日志文件夹仍认作报告位置', () => {
+  for (const dir of ['复盘', '全局/工作日志']) {
+    const root = temp();
+    put(root, '全局/关于我.md', '# 关于我\n');
+    put(root, `${dir}/2026-11.md`, '# 十一月\n');
+    const report = plan(root).positions.find((x) => x.key === '报告');
+    assert.equal(report.path, dir, dir);
+  }
+});
+
+// 外测 P1-10：正文“小雨一个人回不过来”把客户项目标成私密。隐私只看路径、标题、开头字段和明确的隐私词
+test('补隐私：正文里顺口的“一个人”“家庭装”不算私密；路径、标题或明确隐私词才算', async () => {
+  const { objectFieldPlan } = await import('../upgrade-fields.mjs');
+  const root = temp();
+  const cls = { type: '项目', names: { sections: {} } };
+  const privacyOf = (rel, text) => { put(root, rel, text); return objectFieldPlan(root, { rel, name: rel.split('/').at(-2) }, cls, text, '进行中').fields.隐私; };
+  assert.equal(privacyOf('工作/客户项目/云栖民宿-预订问答/README.md', '# 云栖民宿-预订问答\n\n## 当前情况\n客人多从小红书来问房型，小雨一个人回不过来；还要做家庭房的介绍、个人游客的问答。\n'), '内部');
+  assert.equal(privacyOf('工作/客户项目/远山科技-收入看板/README.md', '# 远山科技-收入看板\n\n## 当前情况\n帮客户做销售收入看板。\n'), '内部', '项目名里的“收入”是业务词');
+  assert.equal(privacyOf('个人与家庭/体检预约/README.md', '# 体检预约\n\n## 当前情况\n约周六。\n'), '私密', '路径是个人与家庭');
+  assert.equal(privacyOf('工作/杂事/办证/README.md', '# 哆啦的个人证件补办\n\n## 当前情况\n等通知。\n'), '私密', '标题写明个人证件');
+  assert.equal(privacyOf('工作/杂事/登记/README.md', '# 报名登记\n\n## 当前情况\n表里要填身份证号和家庭住址。\n'), '私密', '正文出现明确的隐私词');
+  assert.equal(privacyOf('工作/杂事/保险/README.md', '---\n类型: 项目\n标签: 家庭\n---\n# 保险续保\n'), '私密', '开头字段写着家庭');
+});
+
+// 外测 P1-1：工作台的小红书模块要在“位置”表加一行“| 小红书稿件 | <目录> |”才能把草稿存进知识库；
+// 加了以后体检报“不认识，只认这七个”、退出码 1。现在认识小红书稿件；别的工具登记的行只提醒、不算错
+test('“位置”表：小红书稿件认得；不认识的行只提醒并说明可以保留，体检照样通过', () => {
+  const root = fixture('事项最小骨架'); apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.match(agents, /\| 收件箱 \| [^|\n]+ \|\n/);
+  const withRows = agents.replace(/(\| 收件箱 \| [^|\n]+ \|\n)/, '$1| 小红书稿件 | 工作/内容/小红书稿件 |\n| 公众号稿件 | 工作/内容/公众号 |\n');
+  writeFileSync(join(root, 'AGENTS.md'), withRows);
+  const m = readMapping(root);
+  assert.deepEqual(m.problems, []);
+  assert.equal(m.extraPositions?.小红书稿件?.path, '工作/内容/小红书稿件');
+  assert.ok(m.warnings.some((w) => w.includes('公众号稿件') && /别的工具/.test(w) && /保留/.test(w)), m.warnings.join('\n'));
+  assert.ok(!m.warnings.some((w) => w.includes('“小红书稿件”')), '认得的不提醒');
+  const r = checkKnowledgeBase(root);
+  assert.deepEqual(r.errors, []);
+  const cli = spawnSync(process.execPath, [join(here, '..', 'check.mjs'), root], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+});
+
+test('再跑一次升级写登记：“位置”表里别的工具登记的行原样留着', () => {
+  const root = fixture('事项最小骨架'); apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  const agents = readFileSync(join(root, 'AGENTS.md'), 'utf8').replace(/(\| 收件箱 \| [^|\n]+ \|\n)/, '$1| 小红书稿件 | 工作/内容/小红书稿件 |\n| 公众号稿件 | 工作/内容/公众号 |\n');
+  writeFileSync(join(root, 'AGENTS.md'), agents);
+  put(root, '工作/新事/README.md', '# 新事\n状态：进行中\n## 下一步\n先做。\n');
+  apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  const after = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.match(after, /\| 小红书稿件 \| 工作\/内容\/小红书稿件 \|/);
+  assert.match(after, /\| 公众号稿件 \| 工作\/内容\/公众号 \|/);
+  assert.equal(readMapping(root).extraPositions.小红书稿件.path, '工作/内容/小红书稿件');
+  const table = profileSections(plan(root), new Set(['all'])).位置;
+  assert.match(table, /\| 小红书稿件 \| 工作\/内容\/小红书稿件 \|/, '重写“位置”表时也带上');
+  assert.match(table, /\| 公众号稿件 \| 工作\/内容\/公众号 \|/);
+});
+
+// 外测 P1-2：升级后老板原有结构默认只读（有意的安全设计，不自动改）；报告里要列出哪几类只读、给一句老板可以直接回的确认话，
+// 老板点头后 boss-kb 用 --writable 代加“| 可写 | 是 |”，工作台 pa-update 就能写
+test('升级报告列出只读的几类并给确认话；--writable 代加可写，原有文字不动', () => {
+  const root = fixture('事项文件夹写法');
+  const text = report(plan(root), { full: true, accept: new Set(['all']) });
+  const line = text.split('\n').find((l) => l.startsWith('只读的几类：'));
+  assert.ok(line, text.slice(0, 1500));
+  assert.match(line, /项目/);
+  assert.match(line, /“项目可以直接写。”/);
+  apply(plan(root), { accept: new Set(['all']), backupRoot: temp() });
+  const before = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.doesNotMatch(before, /\| 可写 \| 是 \|/, '升级默认只读，不自动改成可写');
+  const home = temp();
+  const run = (...args) => spawnSync(process.execPath, [join(here, '..', 'upgrade.mjs'), root, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const preview = run('--writable', '项目');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8'), before, '不带 --write 只预览');
+  const done = run('--writable', '项目', '--write');
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  const after = readFileSync(join(root, 'AGENTS.md'), 'utf8');
+  assert.match(after, /## 叫法：项目\n\n\| 标准 \| 我的叫法 \|\n\|---\|---\|\n(?:\|[^\n]*\n)*\| 可写 \| 是 \|/);
+  assert.ok(readMapping(root).classes.find((c) => c.type === '项目').names.writable);
+  const bad = run('--writable', '不存在的类', '--write');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stdout + bad.stderr, /不存在的类/);
+});
+
+test('可选目录调整多了只给一句合计，少的照样逐条列', async () => {
+  const { layoutMoveNote } = await import('../upgrade.mjs');
+  const moves = Array.from({ length: 14 }, (_, i) => ({ kind: 'output', from: `工作/事${i}/产出`, to: `工作/事${i}/output` }));
+  const many = layoutMoveNote(moves);
+  assert.equal(many.split('\n').length, 1);
+  assert.match(many, /有 14 处可以改/);
+  assert.match(many, /--move-layout output/);
+  assert.equal(layoutMoveNote(moves.slice(0, 2)).split('\n').length, 3);
 });

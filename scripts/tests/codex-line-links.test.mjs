@@ -69,3 +69,12 @@ test('存在的绝对文件加锚点仍照旧通过', t => {
   const f = fixture(t);
   assert.deepEqual(f.check(`${f.target}#规则`), []);
 });
+
+// 外测 P1-7：Windows 盘符 C:\ 被当成网址协议，绝对路径的断链检查整个跳过
+test('Windows 盘符路径不当网址：照样拿出来查；真网址和 obsidian: 这类仍跳过', async () => {
+  const { linksIn, isUrlLike } = await import('../lib.mjs');
+  const text = '[a](<C:\\Users\\哆啦\\知识库\\规则.md:60>) [b](D:/库/资料.md) [c](https://example.com/x) [d](mailto:a@b.c) [e](obsidian://open?vault=x) [f](规则.md)';
+  assert.deepEqual(linksIn(text), ['C:\\Users\\哆啦\\知识库\\规则.md:60', 'D:/库/资料.md', '规则.md']);
+  for (const s of ['C:\\a.md', 'c:/a.md', 'D:\\']) assert.equal(isUrlLike(s), false, s);
+  for (const s of ['https://a', 'mailto:x', 'obsidian://open', 'file:///C:/a.md']) assert.equal(isUrlLike(s), true, s);
+});

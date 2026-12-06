@@ -200,12 +200,20 @@ export function tableRows(text, headerIncludes) {
   return rows;
 }
 
+/**
+ * 像网址的链接（https:、mailto:、obsidian:、file:）：协议至少两个字符。
+ * 单个字母加冒号是 Windows 盘符（C:\、D:/），是本机路径，要照样查（外测 P1-7）。
+ */
+export const isUrlLike = (href) => /^[a-z][a-z0-9+.-]+:/i.test(String(href || ""));
+/** Windows 盘符开头的绝对路径（C:\x、d:/x） */
+export const isDrivePath = (href) => /^[a-z]:[\\/]/i.test(String(href || ""));
+
 /** 正文里的相对链接（不含网址和锚点）；认得 [x](<带 空格.md>) 这种写法 */
 export function linksIn(text) {
   const out = [];
   for (const m of text.matchAll(/\]\((?:<([^<>\n]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g)) {
     const href = (m[1] ?? m[2]).split("#")[0];
-    if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
+    if (!href || isUrlLike(href)) continue;
     try { out.push(decodeURI(href)); } catch { out.push(href); }
   }
   return out;

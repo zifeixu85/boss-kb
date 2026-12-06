@@ -18,7 +18,7 @@ import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS, UPGRADED_SECTION, UPGRADED_HEAD,
   STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
-  readMapping, hasProjectTeam, listObjects, handbookFormat, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, OLD_PROFILE, OLD_CLASS,
+  readMapping, hasProjectTeam, listObjects, handbookFormat, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, OLD_PROFILE, OLD_CLASS, sectionTable,
 } from "./mapping.mjs";
 import { STATUS_KEYS, FIELD_SYNONYM, bodyStatusClue, bodyOf, missingFields, fieldKey, objectFieldPlan, insertFields } from "./upgrade-fields.mjs";
 import { resolveLayout, locations, normalizeInputPath, isMainModule, stamp, today, writeTextAtomic, realInside, readRuleText } from "./access-lib.mjs";
@@ -48,6 +48,15 @@ const POS_HINT = {
   收件箱: /收件箱|inbox|待整理|待处理|临时|草稿/i,
   原件: /原始材料|原件|原始|附件|^raw$|attachments?/i,
   报告: /日志与报告|报告|周报|日报|月报|日志|复盘|reports?|journal|^(?:\d+[-_、])?(?:工作|每日|日常)?记录$/i,
+};
+/** 报告的弱叫法（复盘、日志、记录）：只认最外层或“全局”这类那一层里的；领域里面的（小红书/复盘）是那件事自己的复盘，不当全库的报告位置（外测 P1-11） */
+const WEAK_REPORT = /^(?:\d+[-_、])?(?:(?:工作|每日|日常|每周)?(?:复盘|日志|记录)|journals?)$/i;
+const STRONG_REPORT = /日志与报告|报告|周报|日报|月报|reports?/i;
+const GLOBAL_LAYER = /^(?:\d+[-_、])?(全局|公共|通用|global|common|shared)$/i;
+const reportLike = (rel) => {
+  const parts = rel.split("/");
+  if (STRONG_REPORT.test(parts[parts.length - 1])) return true;
+  return WEAK_REPORT.test(parts[parts.length - 1]) && (parts.length === 1 || (parts.length === 2 && GLOBAL_LAYER.test(parts[0])));
 };
 const ASSISTANT_HINT = /^(助理|assistants?|agents|角色)$/i;
 const USER_PAGE = [/^user\.md$/i, /^基本情况\.md$/, /我是谁|关于我|自我说明|自我介绍/];
@@ -223,16 +232,20 @@ function detectLayout(root, folder) {
   const direct = files.filter((f) => !f.includes("/") && !NOT_OBJECT.test(f) && !isSummaryName(f));
   // 每个文件夹里一份同名文件（*/README.md、*/*/项目总览.md）
   const groups = new Map();
+  const parents = new Map();
   for (const f of files) {
     const parts = f.split("/");
     if (parts.length < 2) continue;
     const key = `${parts.length}|${parts[parts.length - 1]}`;
     groups.set(key, (groups.get(key) || 0) + 1);
+    parents.set(key, (parents.get(key) || new Set()).add(parts[parts.length - 2]));
   }
   let best = null;
   for (const [key, n] of groups) {
     const [depth, name] = [Number(key.split("|")[0]), key.slice(key.indexOf("|") + 1)];
     if (/^readme-知识库\.md$/i.test(name) || (/^(index|索引)\.md$/i.test(name))) continue;
+    // 名称取上一级文件夹，上一级却都叫同一个名字（<项目>/对标/对标链接.md）：这是每件事里的资料，不是一件件事（外测 P1-11）
+    if (parents.get(key).size < n) continue;
     const strong = /总览|概览|母舰|readme/i.test(name);
     if (n < 2 && !(strong && n >= 1 && !direct.length)) continue;
     if (!best || n > best.n || (n === best.n && strong && !best.strong)) best = { depth, name, n, strong };
@@ -384,6 +397,8 @@ export function scan(rootIn) {
   const pick = (key) => positions.find((p) => p.key === key);
   const findDir = (re, under = null) => dirs.filter((d) => (under ? d.rel.startsWith(`${under}/`) && d.level <= under.split("/").length + 1 : d.level <= 2) && re.test(base(d.rel)) && !itemFolder(root, d.rel))
     .sort((a, b) => a.level - b.level || a.rel.length - b.rel.length)[0]?.rel || null;
+  const findDirWhere = (ok) => dirs.filter((d) => d.level <= 2 && ok(d.rel) && !itemFolder(root, d.rel))
+    .sort((a, b) => a.level - b.level || a.rel.length - b.rel.length)[0]?.rel || null;
   // 报告、收件箱没有时放哪：先找“放全局性东西的那一层”（全局/、关于我或助理所在的那一层），再看编号习惯
   let anchor = null;
   const anchorNow = () => {
@@ -403,7 +418,7 @@ export function scan(rootIn) {
     else if (exists(cur.path)) positions.push({ key, path: cur.path, state: "对得上" });
     else {
       // 关于我也可能是“全局”下面的一份文件；登记它的父目录，助理才有地方放。
-      const g = findDir(POS_HINT[key]) || (key === "关于我" ? dirs.find((d) => d.level <= 2 && isFile(join(root, d.rel, "关于我.md")))?.rel : null);
+      const g = (key === "报告" ? findDirWhere(reportLike) : findDir(POS_HINT[key])) || (key === "关于我" ? dirs.find((d) => d.level <= 2 && isFile(join(root, d.rel, "关于我.md")))?.rel : null);
       if (g) positions.push({ key, state: "叫法不一样", ...(key === "报告" ? existingReport(g) : { path: g, why: key === "收件箱" ? `你已有 ${g}，直接登记，不新建` : undefined }) });
       else if (key === "原件") positions.push({ key, path: proposedPath(cur.path), state: "用到时再建" });
       else if (key === "关于我") positions.push({ key, path: proposedPath(cur.path), state: "没有" });
@@ -775,7 +790,9 @@ export function profileSections(plan, accept = new Set()) {
   const willExist = (p) => !["没有", "登记的找不到了"].includes(p.state) || (!NOT_OURS.has(p.key) && accepted(accept, `建-${p.key}`));
   // “你是谁这一页”是助理那边的说法：这里不登记；档案里本来就登记过的照留
   const keep = (p) => p.key === "原件" || willExist(p) && (p.key !== "你是谁这一页" || p.state === "已登记");
-  out["位置"] = mdTable(POSITION_HEAD, plan.positions.filter(keep).map((p) => [p.key, p.path]));
+  // 别的工具登记的行（小红书稿件这类，七个以外的）原样带上，不因为重写这张表而丢（外测 P1-1）
+  const foreign = plan.root ? (sectionTable(resolveRegistration(plan.root).text, "位置")?.rows || []).filter(([what, where]) => what && where && !POSITION_KEYS.includes(what)).map(([what, where]) => [what, where]) : [];
+  out["位置"] = mdTable(POSITION_HEAD, [...plan.positions.filter(keep).map((p) => [p.key, p.path]), ...foreign]);
   const classes = plan.classes.filter((c) => c.state !== "没有" || accepted(accept, `建-${c.type}`) || existsSync(join(plan.root, c.folder)));
   out["我关注的"] = mdTable(FOCUS_HEAD, classes.map((c) => (isDefaultClass(c)
     ? [c.type, c.folder, c.confirm || "待确认", "", "", "", ""]
@@ -875,6 +892,18 @@ const statusSay = (c) => {
 /** 这一类的新往来能不能直接记在对象自己的文件里：默认写法的、本 Skill 旧结构建的、老板标了可写的 */
 /** 新骨架或九层骨架建的库（文件是本 Skill 的格式），或老板标了可写的类，才直接记在对象自己的文件里；老板自己的结构哪怕写法和默认一样，也只读 */
 const direct = (c, plan) => plan.ours || plan.kind === "旧结构" || (plan.root && isNewSkeleton(plan.root)) || writable(c);
+
+/** 只读的几类怎么跟老板说：为什么只读、影响什么、回哪句话就改成可写 */
+export function readOnlyNote(types, logDir) {
+  const t = types.join("、");
+  return `只读的几类：${t}。这是你原有的文件，升级后默认只读，免得 AI 改坏你自己写的东西：AI 和工作台（比如“更新进展”）都不往里写，新的往来先写到 ${logDir || "往来记录文件夹"}。想让 AI 直接记进原来的动态或往来记录，回我一句：“${t}可以直接写。”我先给你看要改的那几行（在 AGENTS.md 对应的“叫法”表里各加一行“| 可写 | 是 |”），你确认后再写；写前备份，原有文字一字不动。`;
+}
+
+/** 写完以后的提醒：还有哪几类是只读（外测 P1-2：工作台 pa-update 被拒时老板不知道为什么） */
+function readOnlyTail(done) {
+  const types = (done.classes || []).filter((c) => (c.count || c.state !== "没有") && !direct(c, done)).map((c) => c.type);
+  return types.length ? ["", readOnlyNote(types, done.positions?.find((p) => p.key === LOG_KEY)?.path)] : [];
+}
 
 /** 要加进 AGENTS.md 的那一段（全文）：各样东西在哪、状态有哪几种、往来记录记在哪 */
 export function agentsBlock(plan, accept = new Set()) {
@@ -1032,14 +1061,15 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   if (skipped.length) asks.push(`你说了先不建：${skipped.map((i) => i.id.replace(/^建-/, "")).join("、")}。工作台上对应那一页先用不了，以后说${skipped.map((i) => `“${i.id.replace(/^建-/, "建")}”`).join("或")}再补。`);
   if (named.length && !allSet) asks.push(`${named.map((i) => `${i.id.replace(/^建-/, "")}（${i.mkdir}）`).join("、")}现在没有，这次不替你建；要建请单独说“建${named[0].id.replace(/^建-/, "")}”。`);
   if (lack.length) asks.push(`要不要补${lack.map((i) => i.id === "补总目录" ? "一张总目录 index.md（每个对象一行、链到原文件）" : i.say).join("、")}？`);
-  out.push("要你定的：");
-  if (asks.length) asks.forEach((x, i) => out.push(`${i + 1}. ${x}`)); else out.push("（没有）");
+  // 刚升级完复查、什么都不用改时，不再摆一个空的“要你定的”（外测 P2：复检输出太长）
+  if (asks.length || !allSet) out.push("要你定的：");
+  if (asks.length) asks.forEach((x, i) => out.push(`${i + 1}. ${x}`)); else if (!allSet) out.push("（没有）");
   // 拿不准的，按原文各给一个倾向：原文说过已经没续、不合作了的倾向已结束；只是有点悬、可能怎样的，还没说结束，倾向进行中
   const lean = (u) => (/没续|没再合作|已经不合作|不合作了|流失/.test(u.seen) && !/可能|也许|说不定|怕/.test(u.seen) ? "已结束" : "进行中");
   const leaning = unsure.filter((u) => /没续|没再合作|有点悬/.test(u.seen));
   const rec = leaning.map((u) => `${u.name}算${lean(u)}`);
   if (asks.length) out.push("", `可以直接回一句：“都按你说的办${rec.length ? `，${rec.join("，")}` : ""}。”${rec.length ? `（${leaning.map((u) => `${u.name}${lean(u) === "已结束" ? "原文说已经没续了" : "还没说结束"}`).join("，")}；照你的实际情况改。）` : ""}${builds.length ? `这句话包含新建${builds.map((i) => i.id.replace(/^建-/, "")).join("、")}，不包含新建别的文件夹` : "这句话不包含新建文件夹"}，也不替你决定拿不准的事项或状态。也可以只挑几条。我收到你的回答才动手。`);
-  else out.push("", allSet ? `没有要你确认的，这次什么都不用改。${named.length ? `（${named.map((i) => i.id.replace(/^建-/, "")).join("、")}还没有，想建再单独说“建${named[0].id.replace(/^建-/, "")}”。）` : ""}` : "你确认以后我才动手。");
+  else out.push(...(allSet ? [] : [""]), allSet ? `没有要你确认的，这次什么都不用改。${named.length ? `（${named.map((i) => i.id.replace(/^建-/, "")).join("、")}还没有，想建再单独说“建${named[0].id.replace(/^建-/, "")}”。）` : ""}` : "你确认以后我才动手。");
   out.push("");
 
   // 长清单放在要你定的后面（外测 A1：要选的在最前）
@@ -1065,6 +1095,9 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
     out.push("");
   }
 
+  // 外测 P1-2：老板原有的结构默认只读（有意的安全设计）；说清是哪几类，给一句他能直接回的确认话
+  const readOnly = seen.filter((c) => !direct(c, plan)).map((c) => c.type);
+  if (readOnly.length) out.push(readOnlyNote(readOnly, plan.positions.find((p) => p.key === LOG_KEY)?.path), "");
   const writes = seen.filter((c) => writable(c));
   if (writes.length) out.push(`可写登记：${writes.map((c) => `${c.type}的往来记在“${c.names.sections.往来记录}”`).join("；")}。每次新记录仍先确认；独立文件照原日期排法追加，旧记录不动，写前备份。`, "");
 
@@ -1074,7 +1107,8 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   out.push("对得上的（不用动）", ...(same.length ? same.map((x) => `- ${x}`) : ["- （没有）"]), "");
   out.push("有，叫法不一样（原地登记，确认后补开头字段）", ...(renamed.length ? renamed.map((x) => `- ${x}`) : ["- （没有）"]), "");
   if (optional.length) out.push("可以不答的小事", ...optional.map((x) => `- ${x}`), "");
-  if (full) {
+  if (full && allSet) out.push("登记和 AGENTS.md 里那一段都已是最新，这次不用写，也就不再列全文。", "");
+  else if (full) {
     const secs = profileSections(plan, accept);
     out.push(`都按你说的办时，要写进 ${plan.profileTarget} 的登记${plan.profile ? "（只动这几节，别的内容不动）" : plan.hasAgents ? "（在你的 AGENTS.md 里加一段登记）" : "（新建这份文件）"}：`, "");
     for (const [t, b2] of Object.entries(secs)) out.push(`## ${t}`, "", b2, "");
@@ -1240,10 +1274,19 @@ const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--plan "<草案
   别的文件夹（关于我等）必须点名。只补报告或收件箱：--accept 建-报告（不重做别的）。
   --backup-root "<备份文件夹>" 指定这次备份位置；不带时仍用用户文件夹/.boss-kb/备份。
   --set "拾页书店=进行中,南巷咖啡=已结束" 老板对拿不准的状态说了算哪个，按名称带进去（补状态时写进那份文件开头）。
-  --exclude "资料/试写,旧事项.md" 老板说不算事项的路径：这次不列，写登记时记进“不读”名单，以后检查不再问。`;
+  --exclude "资料/试写,旧事项.md" 老板说不算事项的路径：这次不列，写登记时记进“不读”名单，以后检查不再问。
+  --writable "项目,客户" 老板说了“项目可以直接写”以后才带：给这几类的“叫法”表加“| 可写 | 是 |”。先不带 --write 预览，确认后再带 --write。`;
+
+/** 可选的目录调整（产出/ 改成 output/ 这类）：不改也能用。多了只给一句合计，别一行行刷屏（外测 P2：复检多出 14 行） */
+export function layoutMoveNote(moves) {
+  const say = (m) => `${m.from} → ${m.to}`;
+  if (moves.length <= 3) return ["可选目录调整（保持现状可略过）：", ...moves.map((m) => `- ${say(m)}；单独确认后使用 --move-layout ${m.kind} --write`)].join("\n");
+  const kinds = [...new Set(moves.map((m) => m.kind))];
+  return `可选目录调整（保持现状可略过）：有 ${moves.length} 处可以改，比如 ${say(moves[0])}。不改也能用；想改先用 ${kinds.map((k) => `--move-layout ${k}`).join("、")} 看完整清单，确认后再加 --write。`;
+}
 
 function parseArgs(argv) {
-  const o = { kb: null, json: false, plan: null, write: false, accept: new Set(), map: true, help: false, sets: {}, exclude: [] };
+  const o = { kb: null, json: false, plan: null, write: false, accept: new Set(), map: true, help: false, sets: {}, exclude: [], writable: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--json") o.json = true;
@@ -1255,6 +1298,7 @@ function parseArgs(argv) {
     else if (a === "--no-map") o.defer = true;
     else if (a === "--registration-only") o.map = false;
     else if (a === "--exclude") for (const x of String(argv[++i] || "").split(/[,，;；]/)) { if (x.trim()) o.exclude.push(x.trim()); }
+    else if (a === "--writable") for (const x of String(argv[++i] || "").split(/[,，;；、]/)) { if (x.trim()) o.writable.push(x.trim()); }
     else if (a === "--set") for (const x of String(argv[++i] || "").split(/[,，;；]/)) { const at = x.search(/[=＝]/); if (at > 0) o.sets[x.slice(0, at).trim()] = x.slice(at + 1).trim(); }
     else if (a === "-h" || a === "--help") o.help = true;
     else if (!a.startsWith("--") && !o.kb) o.kb = a;
@@ -1275,18 +1319,30 @@ export function main(argv) {
     console.log(JSON.stringify(o.write ? moveLayout(root, o.move, { backupRoot:o.backupRoot }) : moves.filter(m => m.kind === o.move), null, 2));
     return 0;
   }
-  if (moves.length && !o.json && !o.write) {
-    console.log("可选目录调整（保持现状可略过）：");
-    for (const m of moves) console.log(`- ${m.from} → ${m.to}；单独确认后使用 --move-layout ${m.kind} --write`);
-  }
+  if (moves.length && !o.json && !o.write && !o.writable.length) console.log(layoutMoveNote(moves));
   const base0 = o.plan ? { ...JSON.parse(readFileSync(o.plan, "utf8")), root } : scan(root);
   const draft = { ...base0, sets: o.sets, exclude: [...(base0.exclude || []), ...o.exclude] };
+  if (o.writable.length) {
+    // 老板说了“项目可以直接写”：只给点名的几类加“| 可写 | 是 |”，别的不动
+    const known = (draft.classes || []).map((c) => c.type);
+    const missing = o.writable.filter((t) => !known.includes(t));
+    if (missing.length) throw new Error(`--writable 里的“${missing.join("、")}”不是登记过的类（登记的有：${known.join("、") || "还没有"}）`);
+    draft.classes = draft.classes.map((c) => o.writable.includes(c.type) ? { ...c, names: { ...(c.names || {}), writable: true } } : c);
+  }
   for (const [name, value] of Object.entries(o.sets)) if (!value || /[\r\n|:]/.test(value)) throw new Error(`--set 里“${name}”的状态写法不对：${value}`);
   const plan = finalize(draft);
   if (o.json && !o.write) {
     // 草案带上没写状态的每一份文件（清单里只列前几份），好让 AI 逐份填老板说的值
     const withFills = { ...draft, classes: plan.classes, layoutMoves: moves };
     console.log(JSON.stringify(withFills, null, 2));
+    return 0;
+  }
+  if (o.writable.length && !o.write) {
+    const secs = profileSections(plan, new Set());
+    console.log([`预览（什么都没改）：给 ${o.writable.join("、")} 登记成可写，AGENTS.md 里改成下面这样，别的不动：`, "",
+      ...o.writable.flatMap((t) => [`## 叫法：${t}`, "", secs[`叫法：${t}`] || "", ""]),
+      "可写以后：AI 和工作台确认后可以直接往这几类原来的动态或往来记录里追加；每次写前备份，原有文字一字不动。",
+      "老板确认后，同一条命令加 --write 再跑一次。"].join("\n"));
     return 0;
   }
   // 预览给的就是“都按你说的办”时要写下的全文
@@ -1302,6 +1358,7 @@ export function main(argv) {
     nextWords(done),
     ...(todo.length ? ["", "—— 下面是明细 ——", "做了这些：", ...todo.map((t, i) => `${i + 1}. ${t.say}`)] : []),
     ...(o.map ? [] : ["AGENTS.md 已写入登记，这次跳过地图摘要。"]),
+    ...readOnlyTail(done),
   ].join("\n"));
   return 0;
 }

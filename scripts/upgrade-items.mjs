@@ -43,7 +43,7 @@ export function discoverItems(root, { blocked = [], known = [] } = {}) {
   };
   const walk = (dir) => {
     let entries;
-    try { entries = readdirSync(join(root, dir), { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && !SKIP.has(e.name) && !e.isSymbolicLink()).sort((a, b) => a.name.localeCompare(b.name)); }
+    try { entries = readdirSync(join(root, dir), { withFileTypes: true }).filter((e) => !e.name.startsWith('.') && !SKIP.has(e.name) && !e.isSymbolicLink()).sort((a, b) => a.name.localeCompare(b.name, 'en-US')); } // 先后不跟系统语言走
     catch { if (dir) uncertain.push({ rel: dir, reason: '这个文件夹没能读取，请确认里面有没有事项' }); return; }
     const relOf = (e) => dir ? `${dir}/${e.name}` : e.name;
     const read = (rel) => { try { return readFileSync(join(root, rel), 'utf8'); } catch { uncertain.push({ rel, reason: '这份文件没能读取，请确认是不是事项' }); return null; } };

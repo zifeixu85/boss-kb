@@ -63,6 +63,11 @@ export function hasProjectTeam(root) {
 }
 
 export const POSITION_KEYS = ["关于我", "你是谁这一页", "助理", "报告", "原件", "收件箱", LOG_KEY];
+/**
+ * 别的工具登记在“位置”表里、本 Skill 也认得的位置（不算七个之一，没有默认值，登记了才有）。
+ * 小红书稿件：老板工作台的小红书模块把草稿存进这个文件夹（外测 P1-1）。
+ */
+export const EXTRA_POSITION_KEYS = ["小红书稿件"];
 export const DEFAULT_POSITIONS = {
   关于我: "01-关于我", 你是谁这一页: "01-关于我/USER.md", 助理: "01-关于我/助理", 报告: "90-日志与报告",
   原件: "99-原始材料", 收件箱: "00-收件箱", [LOG_KEY]: "90-日志与报告/往来记录",
@@ -213,14 +218,18 @@ export function readMapping(root, source = resolveRegistration(root)) {
     positions.你是谁这一页.path = "全局/USER.md";
   }
   const pos = sectionTable(text, "位置");
+  const extraPositions = {};
   let posRows = 0;
   if (pos) {
     if (POSITION_HEAD.some((h, i) => pos.head[i] !== h)) problems.push(`“位置”的表头要一字不改：${POSITION_HEAD.join(" | ")}（现在是：${pos.head.join(" | ") || "空的"}）`);
     else for (const [what, where] of pos.rows) {
       const p = cleanPath(where);
       if (!what || !p) continue;
-      if (!POSITION_KEYS.includes(what)) { problems.push(`“位置”表里的“${what}”不认识，只认这七个：${POSITION_KEYS.join("、")}`); continue; }
+      const extra = EXTRA_POSITION_KEYS.includes(what);
+      // 不认识的一行多半是别的工具（工作台模块等）登记的：只提醒，不算登记出错，也不挡体检
+      if (!extra && !POSITION_KEYS.includes(what)) { warnings.push(`“位置”表里的“${what}”本 Skill 不认识（认得：${[...POSITION_KEYS, ...EXTRA_POSITION_KEYS].join("、")}）。如果是别的工具（比如工作台的模块）登记的，可以保留，不影响读写；是写错了就改成上面的名字之一`); continue; }
       if (isAbs(where) || !safeRel(p)) { problems.push(`“位置”表里“${what}”要写知识库里面的文件夹（现在是 ${where}）`); continue; }
+      if (extra) { extraPositions[what] = { path: p, from: "登记" }; continue; }
       positions[what] = { path: p, from: "登记" };
       posRows += 1;
     }
@@ -276,7 +285,7 @@ export function readMapping(root, source = resolveRegistration(root)) {
   const upgraded = sectionTable(text, UPGRADED_SECTION);
   const upgradedOriginals = upgraded?.head[0] === UPGRADED_HEAD[0]
     ? upgraded.rows.map(([p]) => cleanPath(p)).filter((p) => !p.startsWith('/') && safeRel(p)) : [];
-  return { profile, listed, old, layers, positions, classes, problems, warnings, overlaps, upgradedOriginals };
+  return { profile, listed, old, layers, positions, extraPositions, classes, problems, warnings, overlaps, upgradedOriginals };
 }
 
 /** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */
@@ -408,7 +417,8 @@ export function listObjects(root, cls, { logDir = null } = {}) {
       out.push({ rel, name: objectName(rel, fm, cls), ...readObjectStatus(text, cls) });
     }
   }
-  return out.sort((x, y) => x.rel.localeCompare(y.rel));
+  // 固定按 en-US 排：不跟电脑的系统语言走（中文 Windows 默认按拼音排），各台电脑列出来的先后一样
+  return out.sort((x, y) => x.rel.localeCompare(y.rel, "en-US"));
 }
 /** 用户自己的“类型”值（英文的）当成哪一类 */
 const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };

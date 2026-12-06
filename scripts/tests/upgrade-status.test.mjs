@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { scan, finalize, report, apply } from '../upgrade.mjs';
 import { head, readMapping, objectStatus, toPhase } from '../mapping.mjs';
 
@@ -77,7 +78,7 @@ test('先只接受已知项，再用 CLI 回答：记住状态对照，新添的
   const original = add(root, '项目', name, '等回复');
   write(finalize(scan(root)), t);
   assert.equal(readFileSync(join(root, pathOf('项目', name)), 'utf8'), original);
-  const r = spawnSync(process.execPath, [new URL('../upgrade.mjs', import.meta.url).pathname, root,
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../upgrade.mjs', import.meta.url)), root,
     '--write', '--accept', 'all', '--registration-only', '--set', `${name}=进行中`, '--backup-root', temp(t)], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const cls = readMapping(root).classes.find((c) => c.type === '项目');

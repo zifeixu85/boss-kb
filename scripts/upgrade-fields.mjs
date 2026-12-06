@@ -79,10 +79,22 @@ export function updateClue(root, rel, text, cls) {
   return dates.sort((a, b) => b.value.localeCompare(a.value))[0] || { value: statSync(join(root, rel)).mtime.toISOString().slice(0, 10), from: '文件修改日期（没有明确的业务日期）' };
 }
 
+/**
+ * 补“隐私”的预填值（老板确认前只是建议）。外测 P1-10：正文“小雨一个人回不过来”被当成个人隐私，客户项目标成私密。
+ * 只看路径、标题和开头字段里的隐私类词；正文只认明确的隐私词（身份证号、家庭住址这类），不看顺口的“一个人”“家庭房”。
+ */
+const PRIVATE_PLACE = /个人|家庭|家人|健康|体检|病历|医疗|证件|身份证|银行卡|隐私|私密|私人/;
+const PRIVATE_BODY = /个人隐私|个人信息|身份证号|银行卡号|家庭住址|病历|病史|体检报告|工资条/;
+export function privacyClue(rel, text, fm = head(text) || {}) {
+  const title = (bodyOf(text).match(/^#\s+(.+)$/m) || [])[1] || '';
+  const meta = Object.entries(fm).filter(([k]) => !/^(隐私|privacy|名称|name|title)$/i.test(k)).map(([, v]) => (Array.isArray(v) ? v.join(' ') : String(v ?? ''))).join(' ');
+  return PRIVATE_PLACE.test(`${rel} ${title} ${meta}`) || PRIVATE_BODY.test(bodyOf(text)) ? '私密' : '内部';
+}
+
 export function objectFieldPlan(root, obj, cls, text, value, sourceOptions) {
   const fm = head(text) || {};
   const date = updateClue(root, obj.rel, text, cls);
-  const privacy = /个人|家庭|健康|边界|收入|证件|银行卡/.test(obj.rel + bodyOf(text)) ? '私密' : '内部';
+  const privacy = privacyClue(obj.rel, text, fm);
   const defaults = { 类型: cls.type, 名称: obj.name, 状态: value, 更新: date.value, 确认: '待确认', 隐私: privacy };
   const fields = {};
   for (const key of missingFields(text, cls)) fields[fieldKey(fm, cls, key)] = defaults[key];

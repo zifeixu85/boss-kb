@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readMapping, objectStatus, PHASES, normalizeStatusMap, statusMapLocation, sectionTable, parseStatusMap, head } from '../mapping.mjs';
 import { checkKnowledgeBase } from '../check.mjs';
 import { scan, finalize, report, apply } from '../upgrade.mjs';
@@ -55,16 +57,28 @@ test('旧档案路径和 BOM/CRLF 的行号正确，代码块里的示例不算'
   assert.match(statusMapLocation(text, '客户', '01-AI协作/建库档案.md'), /01-AI协作\/建库档案.md 第 10 行/);
 });
 
-test('相邻工作台的状态规则和测试数据逐行一致', { skip: !existsSync(new URL('../../../boss-workbench/scripts/kb-rules.json', import.meta.url)) }, () => {
+test('相邻工作台的状态规则和测试数据逐行一致', { skip: !existsSync(new URL('../../../boss-workbench/scripts/kb-rules.json', import.meta.url)) }, (t) => {
   const wb = new URL('../../../boss-workbench/', import.meta.url);
   const config = JSON.parse(readFileSync(new URL('scripts/kb-rules.json', wb), 'utf8'));
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  // 工作台登记的那一版（kb-rules.json 的 ref）里的原文；取不到（没有 git、提交不在本仓库）返回 null
+  const pinned = (source) => {
+    const r = spawnSync('git', ['show', `${config.ref}:${source}`], { cwd: repo, encoding: 'utf8' });
+    return r.status === 0 ? r.stdout : null;
+  };
+  const waiting = [];
   for (const f of config.files) {
-    const expected = readFileSync(new URL('../../' + f.source, import.meta.url), 'utf8').split('\n');
+    const current = readFileSync(new URL('../../' + f.source, import.meta.url), 'utf8');
     for (const target of f.targets) {
-      const actual = readFileSync(new URL(target, wb), 'utf8').split('\n');
+      const text = readFileSync(new URL(target, wb), 'utf8');
+      if (text === current) continue;
+      // boss-kb 这边刚改了规则、工作台还停在它登记的那一版：不算副本坏了，等工作台同步（发版顺序如此）
+      if (text === pinned(f.source)) { waiting.push(`${f.source} → ${target}`); continue; }
+      const expected = current.split('\n'), actual = text.split('\n');
       for (let i = 0; i < Math.max(expected.length, actual.length); i++) assert.equal(actual[i], expected[i], `${f.source} → ${target} 第 ${i + 1} 行`);
     }
   }
+  if (waiting.length) t.skip(`工作台副本还是它登记的 ${config.ref.slice(0, 7)} 那一版，boss-kb 已改：${waiting.join('；')}。到 boss-workbench 跑 sync-kb-rules.mjs 同步后恢复逐行检查`);
 });
 
 test('确认补字段时顺手规范状态对照，已有阶段值与正文原样保留', (t) => {

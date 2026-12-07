@@ -1523,3 +1523,57 @@ test("只预览、未接受补字段和状态拿不准的文件，不登记成�
   apply(plan(root), { accept: new Set(['补状态-项目']), backupRoot: backupRoot() });
   assert.deepEqual(readMapping(root).upgradedOriginals, ['项目/确定.md']);
 });
+
+// ---------- --json-out：草案由脚本自己用 UTF-8 写文件（Windows PowerShell 5.1 用 > 会存成 UTF-16） ----------
+
+test("--json-out：草案写进文件，UTF-8 无 BOM，内容和 --json 一致，--plan 能读回去；--json 行为不变", () => {
+  const root = copy("旧结构");
+  const out = join(mkdtempSync(join(tmpdir(), "boss-kb-jo-")), "新文件夹", "草案.json");
+  const before = hashes(root);
+  const viaJson = cli(root, "--json");
+  assert.equal(viaJson.status, 0);
+  const draftFromStdout = JSON.parse(viaJson.stdout);
+  const r = cli(root, "--json-out", out);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /草案已写到/);
+  assert.doesNotMatch(r.stdout, /"classes"/, "只给 --json-out 时屏幕上不再打印整份草案");
+  const bytes = readFileSync(out);
+  assert.notDeepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "不能带 BOM");
+  assert.ok(bytes[0] === 0x7b, "第一个字节是 {，不是 UTF-16 的 BOM 或空字节");
+  assert.deepEqual(JSON.parse(bytes.toString("utf8")), draftFromStdout);
+  const back = cli(root, "--plan", out);
+  assert.equal(back.status, 0, back.stdout + back.stderr);
+  assert.deepEqual(hashes(root), before, "只读，没动知识库");
+});
+
+test("--json-out：和 --json 一起给时两样都有；缺文件路径时用中文说明", () => {
+  const root = copy("旧结构");
+  const out = join(mkdtempSync(join(tmpdir(), "boss-kb-jo-")), "草案.json");
+  const both = cli(root, "--json", "--json-out", out);
+  assert.equal(both.status, 0);
+  assert.ok(existsSync(out));
+  assert.match(both.stdout, /"classes"/);
+  const bad = cli(root, "--json-out");
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /--json-out 后面要跟一个文件路径/);
+  assert.match(cli("--help").stdout, /--json-out/);
+});
+
+test("Windows 命令写法：文档里不再有空的 --query、行尾反斜杠续行、upgrade.mjs 的 > 重定向和相对路径的 node scripts/", () => {
+  const refs = join(HERE, "..", "..", "references");
+  const bad = [];
+  for (const name of ["单个资料源怎么接.md", "梳理已有资料.md", "梳理范例.md", "新结构.md", "升级检查.md"]) {
+    const lines = readFileSync(join(refs, name), "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (/--query\s+(""|'')/.test(line)) bad.push(`${name}:${i + 1} 空的 --query`);
+      if (/^\s*(node|lark-cli)\b.*\\$/.test(line)) bad.push(`${name}:${i + 1} 行尾反斜杠续行`);
+    });
+  }
+  for (const name of ["新结构.md", "升级检查.md"]) {
+    readFileSync(join(refs, name), "utf8").split("\n").forEach((line, i) => {
+      if (/node scripts\//.test(line)) bad.push(`${name}:${i + 1} 相对路径 node scripts/`);
+      if (/upgrade\.mjs.*--json\s*>/.test(line)) bad.push(`${name}:${i + 1} 用 > 存草案`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});

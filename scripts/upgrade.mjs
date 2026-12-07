@@ -6,6 +6,7 @@
 // 用法：
 //   node upgrade.mjs "<知识库>"                         只读：出差异清单（三种）和草案
 //   node upgrade.mjs "<知识库>" --json                  草案写成 JSON（给 AI 改：位置、每类怎么认、状态对照、叫法）
+//   node upgrade.mjs "<知识库>" --json-out "<草案.json>"  草案由脚本自己用 UTF-8（无 BOM）写进文件，不经过终端（Windows PowerShell 用 > 存会变 UTF-16）
 //   node upgrade.mjs "<知识库>" --plan "<草案.json>"    按改过的草案再出一遍清单（还是只读），要写的全文都打出来
 //   node upgrade.mjs "<知识库>" [--plan …] --write [--accept 建-收件箱,补状态-项目] [--no-map]
 //       老板确认后才带 --write：写对照表；AGENTS.md 加一段（--registration-only 只写登记；--no-map 暂缓写入）；--accept 里点名的补和建才做（all 含建报告、建收件箱，不建-报告 排除；别的文件夹必须点名）
@@ -1267,8 +1268,9 @@ export function apply(plan, { accept = new Set(), map = true, dryRun = false, ba
   return { todo, backupDir };
 }
 
-const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--plan "<草案.json>"] [--write [--accept 项1,项2|all] [--no-map]]
+const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--json-out "<草案.json>"] [--plan "<草案.json>"] [--write [--accept 项1,项2|all] [--no-map]]
   不带 --write 只读：出差异清单。--json 把草案打成 JSON（改好以后用 --plan 带回来）。
+  --json-out "<文件>" 同样的草案，由脚本自己用 UTF-8（无 BOM）写进这个文件，不在屏幕上打印；Windows 的 PowerShell 5.1 用 > 存会变成 UTF-16，所以存草案用它。
   --write 老板确认以后才带：写对照表、AGENTS.md 加一段（--registration-only 只写登记；--no-map 暂缓写入）；--accept 点名的补和建才做。
   --accept all 表示“都按你说的办”：含新建报告、收件箱两个文件夹，老板说不要就加 不建-报告、不建-收件箱；
   别的文件夹（关于我等）必须点名。只补报告或收件箱：--accept 建-报告（不重做别的）。
@@ -1290,6 +1292,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--json") o.json = true;
+    else if (a === "--json-out") { const v = argv[++i]; if (!v || v.startsWith("--")) throw new Error(`--json-out 后面要跟一个文件路径\n\n${USAGE}`); o.jsonOut = normalizeInputPath(v); }
     else if (a === "--move-layout") o.move = argv[++i];
     else if (a === "--plan") o.plan = argv[++i];
     else if (a === "--write") o.write = true;
@@ -1319,7 +1322,7 @@ export function main(argv) {
     console.log(JSON.stringify(o.write ? moveLayout(root, o.move, { backupRoot:o.backupRoot }) : moves.filter(m => m.kind === o.move), null, 2));
     return 0;
   }
-  if (moves.length && !o.json && !o.write && !o.writable.length) console.log(layoutMoveNote(moves));
+  if (moves.length && !o.json && !o.jsonOut && !o.write && !o.writable.length) console.log(layoutMoveNote(moves));
   const base0 = o.plan ? { ...JSON.parse(readFileSync(o.plan, "utf8")), root } : scan(root);
   const draft = { ...base0, sets: o.sets, exclude: [...(base0.exclude || []), ...o.exclude] };
   if (o.writable.length) {
@@ -1331,10 +1334,16 @@ export function main(argv) {
   }
   for (const [name, value] of Object.entries(o.sets)) if (!value || /[\r\n|:]/.test(value)) throw new Error(`--set 里“${name}”的状态写法不对：${value}`);
   const plan = finalize(draft);
-  if (o.json && !o.write) {
+  if ((o.json || o.jsonOut) && !o.write) {
     // 草案带上没写状态的每一份文件（清单里只列前几份），好让 AI 逐份填老板说的值
     const withFills = { ...draft, classes: plan.classes, layoutMoves: moves };
-    console.log(JSON.stringify(withFills, null, 2));
+    const text = JSON.stringify(withFills, null, 2);
+    if (o.jsonOut) {
+      mkdirSync(dirname(o.jsonOut), { recursive: true });
+      writeTextAtomic(o.jsonOut, text + "\n");
+      console.log(`草案已写到：${o.jsonOut}（UTF-8）。按老板说的改好以后，用 --plan "${o.jsonOut}" 带回来。`);
+      if (o.json) console.log(text);
+    } else console.log(text);
     return 0;
   }
   if (o.writable.length && !o.write) {

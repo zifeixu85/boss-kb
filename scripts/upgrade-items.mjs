@@ -12,6 +12,10 @@ export const ITEM_TABLES = ['全局/当前事项.md', '当前事项.md', '全局
 const SYSTEM = /^(?:readme(?:-知识库)?|index|索引|agents|claude|知识库档案|建库档案|动态|往来记录)\.md$/i;
 const marker = (entries) => entries.some((e) => e.isFile() && /^(动态|往来记录)\.md$/i.test(e.name)
   || e.isDirectory() && /^(资料|产出|output|草稿)$/.test(e.name));
+/** 整理时拆过的原文件：末尾有“已拆出（日期）：…”一行，以拆出的那几份为准，原文件算资料 */
+export const SPLIT_DONE = /^>\s*已拆出（/m;
+/** 分类文件夹里放资料、产出、草稿的子文件夹（不在某件事里面）：里面是材料，不当事项问 */
+const MATERIAL_DIR = /^(资料|产出|output|草稿)$/i;
 const allowed = (rel) => safeRel(rel) && !/[;；*|\r\n]/.test(rel);
 
 /** 只用于发现“像事项”的线索，不拿这里的正文状态当日常读取结果。 */
@@ -25,18 +29,21 @@ function signals(text) {
   const body = lines.join('\n');
   return {
     typed: fm.类型,
+    split: SPLIT_DONE.test(text),
     status: STATUS_KEYS.some((k) => Object.hasOwn(fm, k)) || lines.some((l) => /^\s*(?:[-*]\s+)?(?:状态|阶段|进度|status)\s*[:：]/i.test(l.replace(/\*\*/g, ''))),
     possible: sections(body).some((s) => /^(当前情况|当前状态|现状|现在|下一步)$/.test(s.title)) || /^\s*- \[[ xX]\]/m.test(body),
   };
 }
 
-export function discoverItems(root, { blocked = [], known = [] } = {}) {
+export function discoverItems(root, { blocked = [], known = [], knownNames = [] } = {}) {
   const objects = [], uncertain = [], archived = [];
   const knownSet = new Set(known);
+  const nameSet = new Set(knownNames.map((n) => String(n).normalize('NFC')));
   const blockedPath = (rel) => blocked.some((p) => rel.toLowerCase() === p.toLowerCase() || rel.toLowerCase().startsWith(`${p.toLowerCase()}/`));
   const add = (rel, sure, reason, sig = {}) => {
     if (knownSet.has(rel)) return;
-    if (['待办', '往来记录', '知识库档案', '建库档案'].includes(sig.typed)) return; // 已明确标成辅助记录的，不重新问是不是项目
+    if (sig.split) return; // 已拆开的原文件，不再算一件事
+    if (['待办', '往来记录', '知识库档案', '建库档案', '草稿'].includes(sig.typed)) return; // 已明确标成辅助记录或替老板起草的稿子，不重新问是不是项目
     if (sig.typed && !['项目', 'project'].includes(sig.typed)) { sure = false; reason = `开头类型是“${sig.typed}”，要确认属于哪一类`; }
     if (!allowed(rel) || !rel.includes('/')) { sure = false; reason = '现有登记不能直接表达这个入口，请确认认法'; }
     (sure ? objects : uncertain).push({ rel, reason });
@@ -61,6 +68,7 @@ export function discoverItems(root, { blocked = [], known = [] } = {}) {
       const rel = relOf(e);
       if (blockedPath(rel)) continue;
       if (e.isDirectory() && ARCHIVE_DIR.test(e.name)) { archived.push(rel); continue; }
+      if (e.isDirectory() && dir && MATERIAL_DIR.test(e.name)) continue; // 分类下的资料夹：材料，不是事项
       if (e.isDirectory()) {
         walk(rel); // 领域可以叫任何名字；事项内的资料在上面遇到入口时已停止递归
       } else if (e.isFile() && /\.md$/i.test(e.name) && !SYSTEM.test(e.name) && !isSummaryName(e.name) && !knownSet.has(rel)) {
@@ -69,7 +77,10 @@ export function discoverItems(root, { blocked = [], known = [] } = {}) {
         if (sig.status || sig.possible) add(rel, sig.status, '有当前情况或下一步，但没写状态，请确认是不是一件事', sig);
       }
     }
-    if (dir && !readme && marker(entries.filter((e) => !blockedPath(relOf(e))))) add(dir, false, '有动态、资料或产出，但没找到 README.md 入口');
+    // 只有产出、没有入口的文件夹：名字和认出的对象一样（演示资料/项目工作/<事项>/output），或里面直接放着认出的对象（分类目录），都不算拿不准
+    const ownWork = nameSet.has(dir.split('/').pop().normalize('NFC')) || entries.some((e) => e.isFile() && knownSet.has(relOf(e)))
+      || [...knownSet].some((k) => k.startsWith(`${dir}/`)) || objects.some((o) => o.rel.startsWith(`${dir}/`));
+    if (dir && !readme && !ownWork && marker(entries.filter((e) => !blockedPath(relOf(e))))) add(dir, false, '有动态、资料或产出，但没找到 README.md 入口');
   };
   walk('');
   return { objects, uncertain, archived };

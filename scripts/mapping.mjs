@@ -7,8 +7,8 @@ import { ROOT_PROFILE, OLD_PROFILE, resolveRegistration } from "./registration.m
 import { join, dirname } from "node:path";
 
 // 纯状态规则单独同步给工作台核心和个人助理模块，公开导出保持兼容。
-import { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation } from "./status-rules.mjs";
-export { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation };
+import { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation, CATEGORIES, TYPE_CATEGORY, categoryOf, CATEGORY_FIELDS, TYPE_OWN_FIELDS, fieldsFor, looksLikeContactNumber } from "./status-rules.mjs";
+export { TYPE_LIBRARY_VERSION, PHASES, TYPE_LIBRARY, toPhase, parseStatusMap, formatStatusMap, normalizeStatusMap, statusMapLocation, CATEGORIES, TYPE_CATEGORY, categoryOf, CATEGORY_FIELDS, TYPE_OWN_FIELDS, fieldsFor, looksLikeContactNumber };
 
 /** 新骨架（init-new.mjs）建的库：最外层 知识库档案.md 开头写着“格式: 老板知识库/3”。只有这种库，AI 才往老板的对象文件里直接记往来 */
 export const NEW_FORMAT_MARK = "老板知识库/3";
@@ -29,7 +29,8 @@ export const hasPhases = (type) => Object.keys(TYPE_LIBRARY[type] || {}).length 
  */
 export const isCustomType = (type) => !Object.hasOwn(TYPE_LIBRARY, type);
 /** 工作台会当成类型库里某一类的别的叫法（和工作台同一份，2026-11-26）：这些名字不能另起自己的一类 */
-export const LIBRARY_ALIASES = { 合作方: "伙伴", 供应商: "伙伴", 合作伙伴: "伙伴", project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };
+// 2026-12-08：人物档案优先叫联系人；团队成员、客户对接人是联系人里的分组，不另起一类（老板自己叫“伙伴”“学员”的照他的叫法）
+export const LIBRARY_ALIASES = { 合作方: "伙伴", 供应商: "伙伴", 合作伙伴: "伙伴", 团队: "联系人", 团队成员: "联系人", 对接人: "联系人", 客户对接人: "联系人", 人脉: "联系人", 人物: "联系人", 通讯录: "联系人", project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例", contact: "联系人", contacts: "联系人", partner: "伙伴" };
 export function customTypeProblem(type) {
   if (!type) return "类型没写";
   if (/[|/\\\n]/.test(type) || type.length > 12) return `“${type}”当类型名不行：12 个字以内，不带竖线和斜杠`;
@@ -86,6 +87,8 @@ export const SECTION_KEYS = ["现在", "下一步", "往来记录", "来源"];
 export const FIELD_KEYS = ["更新", "隐私", "工作文件夹", "确认", "来源"];
 export const STRIP_DATE_KEY = "名称去掉日期前缀";
 export const WRITABLE_KEY = "可写";
+/** 自定义的一类属于哪个大类（人、事、物、场）：写在“叫法：<类>”表里一行“属于 | 人”，不加“我关注的”的列 */
+export const CATEGORY_KEY = "属于";
 export const DATED_HEADINGS = "带日期的小标题";
 export const DEFAULT_STATUS_FIELD = "状态";
 export const NO_STATUS = "没标";
@@ -163,7 +166,7 @@ export const parsePatterns = (cell) => String(cell || "").split(/[；;]/).map((p
 
 /** “叫法：<类>”小节 → { sections: {现在: "当前状态"}, fields: {更新: ["last_reviewed"]}, stripDate, writable } */
 function parseNames(text, type) {
-  const out = { sections: {}, fields: {}, stripDate: false, writable: false, listed: false };
+  const out = { sections: {}, fields: {}, stripDate: false, writable: false, listed: false, category: "" };
   const t = sectionTable(text, `叫法：${type}`) || sectionTable(text, `叫法:${type}`) || sectionTable(text, `叫法: ${type}`);
   if (!t) return out;
   out.listed = true;
@@ -176,6 +179,7 @@ function parseNames(text, type) {
     else if (SECTION_KEYS.includes(key)) out.sections[key] = val;
     else if (key === STRIP_DATE_KEY) out.stripDate = yes(val);
     else if (key === WRITABLE_KEY) out.writable = yes(val);
+    else if (key === CATEGORY_KEY && CATEGORIES.includes(val)) out.category = val;
   }
   return out;
 }
@@ -262,7 +266,7 @@ export function readMapping(root, source = resolveRegistration(root)) {
       classes.push({
         type, folder, confirm: confirm || "待确认", patterns: parsePatterns(match), nameFrom: nameFrom || "", statusField: statusField || DEFAULT_STATUS_FIELD,
         statusMap: map, names, // 状态对照只说叫法算哪个阶段，文件还是默认的写法：不算“老板自己的写法”（不然新建库里自己的一类、写了叫法的客户都成了只读）
-        custom: Boolean(match || nameFrom || statusField || names.listed), derived: false, customType,
+        custom: Boolean(match || nameFrom || statusField || names.listed), derived: false, customType, category: categoryOf(type, names.category),
       });
     }
   } else if (old) {
@@ -285,7 +289,9 @@ export function readMapping(root, source = resolveRegistration(root)) {
   const upgraded = sectionTable(text, UPGRADED_SECTION);
   const upgradedOriginals = upgraded?.head[0] === UPGRADED_HEAD[0]
     ? upgraded.rows.map(([p]) => cleanPath(p)).filter((p) => !p.startsWith('/') && safeRel(p)) : [];
-  return { profile, listed, old, layers, positions, extraPositions, classes, problems, warnings, overlaps, upgradedOriginals };
+  const creation = readCreation(text);
+  warnings.push(...creation.problems);
+  return { profile, listed, old, layers, positions, extraPositions, classes, problems, warnings, overlaps, upgradedOriginals, creation: creation.rows };
 }
 
 /** 旧结构（本 Skill 的模板）里项目、客户的固定写法：升级检查不用问就能填 */
@@ -421,7 +427,7 @@ export function listObjects(root, cls, { logDir = null } = {}) {
   return out.sort((x, y) => x.rel.localeCompare(y.rel, "en-US"));
 }
 /** 用户自己的“类型”值（英文的）当成哪一类 */
-const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例" };
+const TYPE_ALIAS = { project: "项目", client: "客户", customer: "客户", product: "产品", case: "案例", contact: "联系人", 团队: "联系人", 团队成员: "联系人", 对接人: "联系人", 客户对接人: "联系人", 人物: "联系人", 人脉: "联系人", partner: "伙伴", 合作方: "伙伴", 供应商: "伙伴", 合作伙伴: "伙伴", 稿件: "作品", 小红书稿件: "作品", 公众号稿件: "作品", 抖音稿件: "作品", 视频号稿件: "作品", post: "作品" };
 
 /** 相对路径 rel 被哪几类登记认成对象（和 listObjects 同一套认法：README、索引、开头写着别的类型的都不算） */
 export function classesOf(root, mapping, rel) {
@@ -446,6 +452,28 @@ export function writable(cls) {
 /** 写不进原文件时，往来记到哪份文件（约定 9.5）：<往来记录文件夹>/<类型>-<名称>.md */
 export function logFileFor(mapping, cls, name) {
   return `${mapping.positions[LOG_KEY].path}/${cls.type}-${String(name).replace(/[\\/:*?"<>|]/g, "-")}.md`;
+}
+
+/**
+ * 创作资料（2026-12-08 A梦 定，给工作台的内容模块读）：写稿时参考哪些文件。表头一字不改：
+ * | 用途 | 文件或文件夹 | 用于 | 确认 |；用途的默认说法见 CREATION_USES，也认老板自己的叫法；“用于”空着是所有平台都用。
+ */
+export const CREATION_SECTION = "创作资料";
+export const CREATION_HEAD = ["用途", "文件或文件夹", "用于", "确认"];
+export const CREATION_USES = ["人设与定位", "风格与口吻", "写法", "样本", "不能碰的", "产品事实"];
+export function readCreation(text) {
+  const t = sectionTable(String(text || "").replace(/^\uFEFF/, ""), CREATION_SECTION);
+  if (!t) return { listed: false, rows: [], problems: [] };
+  if (CREATION_HEAD.some((h, i) => t.head[i] !== h)) return { listed: true, rows: [], problems: [`“${CREATION_SECTION}”的表头要一字不改：${CREATION_HEAD.join(" | ")}（现在是：${t.head.join(" | ") || "空的"}）`] };
+  const rows = [], problems = [];
+  for (const [use, where, forWhat = "", confirm = ""] of t.rows) {
+    const path = cleanPath(where);
+    if (!use && !path) continue;
+    if (!use || !path) { problems.push(`“${CREATION_SECTION}”里有一行缺用途或位置：${use || "（没写用途）"} | ${where || "（没写位置）"}`); continue; }
+    if (isAbs(where) || !safeRel(path)) { problems.push(`“${CREATION_SECTION}”里“${use}”要写知识库里面的文件或文件夹（现在是 ${where}）`); continue; }
+    rows.push({ use, path, for: String(forWhat || "").trim(), confirm: String(confirm || "").trim() || "待确认" });
+  }
+  return { listed: true, rows, problems };
 }
 
 /** 位置在不在（文件或文件夹） */

@@ -3,7 +3,7 @@
 import { resolveRegistration } from "./registration.mjs";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, NO_STATUS, UNSORTED, handbookFormat, isNewSkeleton } from "./mapping.mjs";
+import { readMapping, listObjects, readObjectSections, head, readHead, TYPE_LIBRARY, LOG_KEY, POSITION_KEYS, classPhases, looksLikeContactNumber, NO_STATUS, UNSORTED, handbookFormat, isNewSkeleton } from "./mapping.mjs";
 import { walk, hasSecret } from "./check-rules.mjs";
 import { registeredEntryWarnings } from "./check-entry.mjs";
 import { resolveLayout, rel as relOf, read, inFolder, isSensitivePath } from "./lib.mjs";
@@ -50,7 +50,8 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
     if (!objects.length && c.custom && !manual) warnings.push(`${c.type}（${c.folder}）里按登记的认法一个也没找到：文件放法变了就重新检查一次`);
     const unsorted = [...new Set(objects.filter((o) => o.status === UNSORTED).map((o) => o.raw))];
     if (unsorted.length) warnings.push(`${c.type}有 ${objects.filter((o) => o.status === UNSORTED).length} 个的状态对不上（${unsorted.join("、")}），工作台上归在“未归类”：在登记的状态对照里补上它算哪个阶段（未开始、进行中、已结束）`);
-    const none = objects.filter((o) => o.status === NO_STATUS).length;
+    const phased = classPhases(c); // 联系人这类不分阶段：不要求写状态
+    const none = phased ? objects.filter((o) => o.status === NO_STATUS).length : 0;
     if (none) warnings.push(`${c.type}有 ${none} 个没写状态，工作台上显示“没标”`);
     const external = Object.entries(c.names.sections).filter(([, v]) => /\.md$/i.test(v));
     if (external.length) for (const o of objects) {
@@ -59,12 +60,16 @@ export function checkMapped(root, agentsText, { forbid = [], stage = null } = {}
       const parts = readObjectSections(root, o.rel, c);
       for (const [key, name] of external) if (!parts[key].found) warnings.push(`${o.rel} 的${key}登记为同目录 ${name}，现在没有或不能读`);
     }
+    // 联系方式只写在哪能找到他：老板自己的写法也查这一项（2026-12-08）
+    for (const o of objects) if (looksLikeContactNumber((head(readHead(join(root, o.rel))) || {})["联系方式"])) warnings.push(`联系方式只写在哪能找到他（比如“微信，备注云杉周总”），不写电话、邮箱这类号码：${o.rel}`);
     if (c.custom && !manual) continue; // 老板自己的写法：不查文件开头
     for (const o of objects) {
       const fm = head(readHead(join(root, o.rel)));
       // 开头没写“类型”的，是老板原有的文件（只是刚好放在默认位置）：不提示写法要改
       if (!fm || fm["类型"] === undefined) continue;
-      const missing = REQUIRED.filter((k) => !(k === "来源" && m.upgradedOriginals.includes(o.rel)) && (fm[k] === undefined || fm[k] === ""));
+      // 只查必填的几项；大类和每类“认得的”字段都是可选，缺了不报（2026-12-08）
+      // 不分阶段的一类（联系人）：不要求状态；名称没写就取文件名，也不催（升级检查不给这类补开头）
+      const missing = REQUIRED.filter((k) => !(["状态", "名称"].includes(k) && !phased) && !(k === "来源" && m.upgradedOriginals.includes(o.rel)) && (fm[k] === undefined || fm[k] === ""));
       if (missing.length) warnings.push(`开头缺 ${missing.join("、")}：${o.rel}`);
       if (typeof fm["状态"] === "string" && fm["状态"] && o.status === UNSORTED) warnings.push(`状态“${fm["状态"]}”还不知道算哪个阶段（${c.customType ? "这是你自己登记的一类，没有默认叫法" : `默认叫法：${Object.keys(TYPE_LIBRARY[c.type] || {}).join("、")}`}；自己的叫法在登记的状态对照里写“${fm["状态"]}=未开始 / 进行中 / 已结束”）：${o.rel}`);
       if (fm["确认"] && !CONFIRM.includes(fm["确认"])) warnings.push(`确认只能是 ${CONFIRM.join("、")}：${o.rel}`);

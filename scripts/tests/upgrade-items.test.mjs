@@ -463,3 +463,132 @@ test('可选目录调整多了只给一句合计，少的照样逐条列', async
   assert.match(many, /--move-layout output/);
   assert.equal(layoutMoveNote(moves.slice(0, 2)).split('\n').length, 3);
 });
+
+// 手册的“工作/<领域>/<事项>/”（2026-12-09）：领域（产品、内容创作、客户与项目）是分组，不是类型
+const handbookWork = (extra = () => {}) => {
+  const r = temp();
+  put(r, 'AGENTS.md', '# AGENTS\n\n先读 全局/关于我.md。\n');
+  put(r, '全局/关于我.md', '# 关于我\n\n内容。\n');
+  const item = (domain, name) => {
+    put(r, `工作/${domain}/${name}/README.md`, `# ${name}\n\n## 背景\n为什么做。\n\n## 现状\n在推进。\n\n## 下一步\n- 约下周会议\n`);
+    put(r, `工作/${domain}/${name}/动态.md`, '# 动态\n\n## 2026-12-05\n开了启动会。\n');
+    put(r, `工作/${domain}/${name}/资料/会议.md`, '# 会议\n');
+    put(r, `工作/${domain}/${name}/产出/方案.md`, '# 方案\n');
+  };
+  item('产品', '工作台二期'); item('内容创作', '公众号周更'); item('内容创作', '视频号试水');
+  item('客户与项目', '远山科技-客服助手'); item('客户与项目', '青禾教育-招生助手');
+  extra(r, item);
+  return r;
+};
+
+test('手册的 工作/<领域>/<事项>/：五件都认成项目，“产品”是领域不是产品类型；认法写通配，以后新建的事项也认得到', () => {
+  const root = handbookWork(); const p = plan(root);
+  assert.deepEqual(p.classes.map((c) => c.type), ['项目'], '只有项目一类，不多出“产品”');
+  const project = p.classes[0];
+  assert.equal(project.folder, '工作');
+  assert.deepEqual(project.patterns, ['*/*/README.md']);
+  assert.deepEqual(objects(root, p).map((o) => o.name).sort(), ['公众号周更', '工作台二期', '视频号试水', '远山科技-客服助手', '青禾教育-招生助手'].sort());
+  assert.match(first(p), /项目 5 件/);
+  assert.match(first(p), /产品、内容创作、客户与项目.*领域/, '说清这几个文件夹当成领域（分组）');
+  apply(p, { backupRoot: temp() });
+  const m = readMapping(root);
+  assert.deepEqual(m.problems, []);
+  put(root, '工作/内容创作/小红书起号/README.md', '# 小红书起号\n\n## 现状\n刚开始。\n');
+  assert.ok(objects(root, readMapping(root)).some((o) => o.name === '小红书起号'), '登记后新建的事项不用再登记');
+});
+
+test('工作/ 里名字正好是别的类型的文件夹（客户、联系人）不当领域：留给那一类自己认，项目按领域逐个写', () => {
+  const root = handbookWork((r) => {
+    put(r, '工作/客户/山野小铺.md', '# 山野小铺\n\n## 现状\n在谈。\n');
+    put(r, '工作/客户/云杉茶业.md', '# 云杉茶业\n\n## 现状\n合作中。\n');
+  });
+  const p = plan(root);
+  assert.deepEqual(p.classes.map((c) => c.type).sort(), ['客户', '项目']);
+  const project = p.classes.find((c) => c.type === '项目');
+  assert.equal(project.folder, '工作');
+  assert.deepEqual(project.patterns, ['产品/*/README.md', '内容创作/*/README.md', '客户与项目/*/README.md']);
+  assert.equal(p.classes.find((c) => c.type === '客户').folder, '工作/客户');
+  assert.equal(objects(root, p).filter((o) => o.rel.startsWith('工作/客户/')).length, 2);
+});
+
+// 只记录和展示、不管状态的类（2026-12-09）：登记“状态字段”写“不用”
+const life = (r) => {
+  put(r, '财务与资产/收支与账单/2026-12.md', '# 12月账单\n\n房租 8000\n');
+  put(r, '个人与家庭/健康/体检.md', '# 体检记录\n');
+  put(r, '个人与家庭/家庭事务/装修.md', '# 装修\n');
+  put(r, '知识与研究/我的观点/定价.md', '# 关于定价\n');
+  put(r, '知识与研究/阅读笔记/原则.md', '# 读《原则》\n');
+  put(r, '规范/信息通道.md', '# 信息通道\n');
+  put(r, 'data/资料盘点.md', '# 资料盘点\n');
+  put(r, '归档/已结束事项/旧官网改版/README.md', '# 旧官网改版\n\n做完了。\n');
+};
+
+test('手册库里的 财务与资产、个人与家庭、知识与研究：登记成只记录的类，状态字段写“不用”；不问状态、不补开头字段；规范、data、归档不算', () => {
+  const root = handbookWork(life); const p = plan(root);
+  assert.deepEqual(p.classes.map((c) => c.type).sort(), ['个人与家庭', '知识与研究', '财务与资产', '项目'].sort());
+  const rec = p.classes.find((c) => c.type === '个人与家庭');
+  assert.equal(rec.statusField, '不用');
+  assert.equal(rec.folder, '个人与家庭');
+  assert.deepEqual(listObjects(root, rec).map((o) => o.name).sort(), ['体检', '装修']);
+  assert.equal((rec.fills || []).length, 0, '不补状态');
+  const text = first(p);
+  assert.match(text, /- (?:(?:财务与资产|个人与家庭|知识与研究)、?){3} 我当成只记录的：不用状态/);
+  assert.doesNotMatch(text, /体检\.md → /, '整理建议不劝只记录的类改成一个一个文件夹');
+  assert.doesNotMatch(text, /体检（|定价（|2026-12（/, '只记录的类不问算哪个阶段');
+  const before = readFileSync(join(root, '个人与家庭/健康/体检.md'), 'utf8');
+  apply(p, { backupRoot: temp() });
+  assert.equal(readFileSync(join(root, '个人与家庭/健康/体检.md'), 'utf8'), before, '原文件一个字不动');
+  const m = readMapping(root);
+  assert.deepEqual(m.problems, []);
+  assert.equal(m.classes.find((c) => c.type === '知识与研究').statusField, '不用');
+  assert.deepEqual(objects(root, m).filter((o) => o.rel.startsWith('知识与研究/')).map((o) => o.name).sort(), ['原则', '定价']);
+  const checked = checkKnowledgeBase(root);
+  assert.deepEqual(checked.errors, []);
+  assert.ok(!checked.warnings.some((w) => /知识与研究|个人与家庭|财务与资产/.test(w) && /状态/.test(w)), '体检不催这几类写状态');
+});
+
+test('项目也可以不用状态：草案里把项目的状态字段写成“不用”，就不再问阶段、不往开头补状态；登记往返还是“不用”', () => {
+  const root = handbookWork(); const draft = scan(root);
+  assert.match(first(finalize(draft)), /拿不准算哪个阶段[\s\S]*不用状态/, '问阶段时说清可以不用状态');
+  draft.classes = draft.classes.map((c) => c.type === '项目' ? { ...c, statusField: '不用' } : c);
+  const p = finalize(draft);
+  assert.doesNotMatch(first(p), /拿不准算哪个阶段/);
+  assert.match(first(p), /项目.*不用状态/);
+  apply(p, { backupRoot: temp() });
+  const m = readMapping(root);
+  assert.deepEqual(m.problems, []);
+  assert.equal(m.classes[0].statusField, '不用');
+  assert.equal(objects(root, m).length, 5);
+  assert.doesNotMatch(readFileSync(join(root, '工作/产品/工作台二期/README.md'), 'utf8'), /^状态:/m);
+});
+
+test('命令行 --no-status 给点名的类写“不用”；点了没登记的类报错', () => {
+  const root = handbookWork();
+  const run = (...args) => spawnSync(process.execPath, [join(here, '..', 'upgrade.mjs'), root, ...args], { encoding: 'utf8' });
+  const out = run('--no-status', '项目').stdout;
+  assert.doesNotMatch(out.split('—— 下面')[0], /拿不准算哪个阶段/);
+  assert.match(run('--no-status', '学员').stdout, /学员.*不是/);
+});
+
+test('清单列出没认进任何一类的最外层文件夹，各说原因和怎么办（给“搭好后体检”引用）', () => {
+  const root = handbookWork((r) => {
+    life(r);
+    put(r, '灵感碎片/a.txt', '不是笔记');
+    put(r, '个人与家庭/家庭事务/预约检修.md', '# 预约检修\n\n## 现状\n等师傅上门。\n\n## 下一步\n- 周六确认\n');
+    mkdirSync(join(r, '空文件夹'));
+  });
+  const p = plan(root);
+  const by = Object.fromEntries(p.unclaimed.map((u) => [u.folder, u.why]));
+  assert.deepEqual(Object.keys(by).sort(), ['data', '归档', '灵感碎片', '空文件夹', '规范'].sort(), '全局是位置、工作和三块记录是类，不列；个人与家庭里有事项，也不列');
+  assert.match(by['规范'], /规矩/);
+  assert.match(by['归档'], /归档/);
+  assert.match(by['空文件夹'], /空的/);
+  assert.match(by['灵感碎片'], /没有 \.md/);
+  const text = report(p, { full: true, accept: new Set(['all']) });
+  assert.match(text, /没认进任何一类的最外层文件夹：/);
+  assert.match(text, /- 规范：.*规矩/);
+  // 都认进去了就不出这一段
+  const clean = handbookWork();
+  assert.deepEqual(plan(clean).unclaimed, []);
+  assert.doesNotMatch(first(plan(clean)), /没认进任何一类/);
+});

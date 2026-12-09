@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync
 import { join, dirname, resolve } from "node:path";
 import {
   TYPE_LIBRARY, ROOT_PROFILE, LOG_KEY, POSITION_KEYS, POSITION_HEAD, FOCUS_HEAD, NAMES_HEAD, SECTION_KEYS, FIELD_KEYS, UPGRADED_SECTION, UPGRADED_HEAD,
-  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases,
+  STRIP_DATE_KEY, WRITABLE_KEY, DATED_HEADINGS, DEFAULT_STATUS_FIELD, NO_STATUS, UNSORTED, PHASES, hasPhases, defaultLabels, toPhase, isCustomType, customTypeProblem, classPhases, STATUS_OFF, statusOff,
   readMapping, hasProjectTeam, listObjects, categoryOf, CATEGORY_KEY, CREATION_SECTION, CREATION_HEAD, readCreation, handbookFormat, matchFiles, isSummaryName, isNewSkeleton, head, readHead, sections, formatStatusMap, cleanPath, writable, safeRel, rootPatterns, OLD_PROFILE, OLD_CLASS, sectionTable,
 } from "./mapping.mjs";
 import { STATUS_KEYS, FIELD_SYNONYM, bodyStatusClue, bodyOf, missingFields, fieldKey, objectFieldPlan, insertFields } from "./upgrade-fields.mjs";
@@ -44,6 +44,75 @@ const day = (ms) => (ms ? new Date(ms).toISOString().slice(0, 10) : "未知");
 const base = (rel) => rel.split("/").pop();
 const itemFolder = (root, rel) => isFile(join(root, rel, 'README.md')) && (
   isFile(join(root, rel, '动态.md')) || isDir(join(root, rel, '资料')) || ['output','产出','草稿'].some(name => isDir(join(root, rel, name))));
+
+/** 领域文件夹的名字正好是别的一类（工作/客户/ 一家一份）：不当领域，留给那一类自己认。“产品”“客户与项目”是手册里的领域，不在这里 */
+const DOMAIN_IS_TYPE = /^(?:\d+[-_、 ]*)?(客户|商机|线索|联系人|人脉|通讯录|团队|伙伴|合作方|供应商|渠道|门店|案例|作品)$/;
+/**
+ * 手册的工作层：最外层叫“工作”的文件夹，下面一层是领域，再下面一件事一个文件夹（README.md 加 动态.md / 资料 / 成果文件夹）。
+ * 返回 { folder, domains, patterns }；领域全算进来时认法写两层通配加 README.md（以后新开领域、新建事项都认得到），有留给别的类的就按领域逐个写。
+ */
+function handbookWork(root, dirs, taken) {
+  const top = dirs.find((d) => d.level === 1 && /^(?:\d+[-_、 ]*)?工作$/.test(base(d.rel)) && !taken.some((t) => d.rel === t || d.rel.startsWith(`${t}/`)));
+  if (!top) return null;
+  const subs = dirs.filter((d) => d.level === 2 && d.rel.startsWith(`${top.rel}/`));
+  const items = (domain) => dirs.filter((d) => d.level === 3 && d.rel.startsWith(`${domain}/`) && itemFolder(root, d.rel));
+  const domains = subs.filter((d) => !itemFolder(root, d.rel) && !DOMAIN_IS_TYPE.test(base(d.rel)) && items(d.rel).length).map((d) => base(d.rel));
+  if (!domains.length) return null;
+  const rest = subs.filter((d) => !domains.includes(base(d.rel)) && (DOMAIN_IS_TYPE.test(base(d.rel)) || itemFolder(root, d.rel)));
+  return { folder: top.rel, domains, patterns: rest.length ? domains.map((d) => `${d}/*/README.md`) : ["*/*/README.md"] };
+}
+
+/**
+ * 没认进任何一类、也不是哪个位置的最外层文件夹（2026-12-09）：各说一句为什么、想放上工作台怎么办。
+ * 只告诉老板，不改登记；“搭好后体检”照这一段回答“我的哪些东西工作台上看不到”。
+ */
+function unclaimedFolders(root, dirs, { positions, classes, discovery }) {
+  const used = [
+    ...positions.filter((p) => !["没有", "用到时再建"].includes(p.state)).map((p) => p.path),
+    ...classes.filter((c) => c.folder && c.folder !== ".").map((c) => c.folder),
+    ...classes.flatMap((c) => { try { return listObjects(root, c).map((o) => o.rel); } catch { return []; } }),
+    ...[...discovery.objects, ...discovery.uncertain].map((o) => o.rel).filter(Boolean),
+  ].filter(Boolean);
+  const out = [];
+  for (const d of dirs.filter((x) => x.level === 1)) {
+    const name = base(d.rel);
+    if (name.startsWith(".") || /^(工作台|助理)$/.test(name) || ASSISTANT_HINT.test(name)) continue;
+    if (used.some((u) => u === d.rel || u.startsWith(`${d.rel}/`))) continue;
+    const notes = mdUnder(root, d.rel, 4).filter((f) => !NOT_OBJECT.test(base(f))).length;
+    let why;
+    if (/^(?:\d+[-_、 ]*)?(规范|规则)$/.test(name)) why = "是给 AI 看的规矩，AI 照样会读，不当成一类放上工作台";
+    else if (/^(?:\d+[-_、 ]*)?(收件箱|inbox)$/i.test(name)) why = "是收件箱，放还没整理的东西，不当成一类";
+    else if (/^(?:\d+[-_、 ]*)?AI协作$/i.test(name)) why = "是知识库工具自己用的（登记、原件清单），不当成一类";
+    else if (/^(?:\d+[-_、 ]*)?(关于我|生意|方法与判断|方法论)$/.test(name)) why = "是给 AI 看的背景（你是谁、生意怎么做、怎么判断），AI 照样会读，不当成一类；工作台的“资料”里能翻到";
+    else if ((discovery.archived || []).some((a) => a === d.rel || a.startsWith(`${d.rel}/`)) || /归档|存档|备份|旧版|archive/i.test(name)) why = "像归档、旧版或备份，里面的不算在办的事；还在办的挪回原来的文件夹就认得到";
+    else if (/^(?:\d+[-_、 ]*)?(data|模板|附件|assets?|templates?)$/i.test(name)) why = "是原件、模板或附件，不当成一类；工作台的“资料”里照样能翻到";
+    else if (!notes) why = existsSync(join(root, d.rel)) && readdirSync(join(root, d.rel)).filter((n) => !n.startsWith(".")).length ? "里面没有 .md 笔记，没法当成一类；工作台的“资料”里能看到这些文件" : "是空的";
+    else why = `里面有 ${notes} 份笔记，我没认出是哪一类。想放上工作台，说“把 ${name} 登记成一类”；只是记下来看看的，再加一句“不用状态”`;
+    out.push({ folder: d.rel, notes, why });
+  }
+  return out;
+}
+
+/** 手册库里不当成一类的最外层文件夹：规矩、原件、归档、助理和工作台自己的位置 */
+const NOT_RECORD = /^(?:\d+[-_、 ]*)?(规范|规则|data|归档|存档|助理|工作台|全局|工作|模板|附件|备份|archive|templates?|assets?)$/i;
+/**
+ * 手册库里只记录的几块（财务与资产、个人与家庭、知识与研究）：最外层、还没被别的位置和类占住、里面有笔记的文件夹，
+ * 各登记成一类，状态字段写“不用”：只记录和展示，不问状态、不补开头字段。下面一层的文件夹（健康、阅读笔记）在工作台上是类别。
+ */
+function handbookRecords(root, dirs, taken, classes) {
+  const out = [];
+  for (const d of dirs.filter((x) => x.level === 1)) {
+    const name = base(d.rel).replace(/^\d+[-_、 ]*/, "");
+    if (NOT_RECORD.test(base(d.rel)) || base(d.rel).startsWith(".")) continue;
+    if (taken.some((t) => t === d.rel || t.startsWith(`${d.rel}/`) || d.rel.startsWith(`${t}/`))) continue;
+    if (Object.values(CLASS_HINT).some((re) => re.test(name)) || Object.values(POS_HINT).some((re) => re.test(name)) || ASSISTANT_HINT.test(name)) continue;
+    if (!isCustomType(name) || customTypeProblem(name) || classes.some((c) => c.type === name) || out.some((c) => c.type === name)) continue;
+    const cls = { type: name, folder: d.rel, patterns: ["*.md", "*/*.md"], nameFrom: "", statusField: STATUS_OFF, statusMap: {}, names: { sections: {}, fields: {}, stripDate: false, writable: false } };
+    if (!listObjects(root, cls).length) continue;
+    out.push({ ...cls, confirm: "待确认", state: "叫法不一样", unmapped: [], noStatus: false, others: [], asData: [], recordOnly: true });
+  }
+  return out.slice(0, 8);
+}
 
 /** 文件夹名像哪一样东西 */
 const POS_HINT = {
@@ -526,6 +595,16 @@ export function scan(rootIn) {
   const taken = [...positions.filter((p) => !["没有", "用到时再建"].includes(p.state) && p.key !== "你是谁这一页").map((p) => p.path), ...classes.map((c) => c.folder)];
   // 新骨架建的库，“我关注的”是梳理后老板自己定的几类（不管客户的就没有客户）：不再按常见的几类去找、去提议建
   const chosen = isNewSkeleton(root) && mapping.listed && classes.length > 0;
+  // 手册的“工作/<领域>/<事项>/”：领域（产品、内容创作、客户与项目）是分组，不是类型。先整体认成项目、占住这几个领域文件夹，
+  // 不然“工作/产品”会被当成产品类型，剩下的事项只能一个个文件名登记，以后新建的认不到（2026-12-09）
+  const work = !chosen && !classes.some((c) => c.type === "项目") ? handbookWork(root, dirs, taken) : null;
+  if (work) {
+    const cls = { type: "项目", folder: work.folder, patterns: work.patterns, nameFrom: "", statusField: DEFAULT_STATUS_FIELD, statusMap: {}, names: {} };
+    const seen = detectNames(root, "项目", listObjects(root, cls));
+    classes.push({ ...cls, confirm: "待确认", statusField: seen.statusField || DEFAULT_STATUS_FIELD, statusMap: seen.statusMap, names: seen.names,
+      state: "叫法不一样", unmapped: seen.unmapped, noStatus: !seen.statusField, sampled: seen.sampled, others: [], asData: [], domains: work.domains });
+    taken.push(...work.domains.map((d) => `${work.folder}/${d}`));
+  }
   for (const type of chosen ? [] : Object.keys(CLASS_HINT)) {
     if (classes.some((c) => c.type === type)) continue;
     const std = CLASS_NEW_FOLDER[type];
@@ -568,7 +647,16 @@ export function scan(rootIn) {
       if (project.state !== '已登记') Object.assign(project, { statusField: seen.statusField || DEFAULT_STATUS_FIELD, statusMap: seen.statusMap, names: seen.names, unmapped: seen.unmapped, sampled: seen.sampled });
     }
   }
-  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, warnings: mapping.warnings, positions, classes, uncertain: discovery.uncertain, archived: discovery.archived || [], itemTable: table?.rel || null, exclude: [] };
+  // 手册库里只记录的几块：各登记成一类，不用状态。里面有照事项写法写的文件（个人与家庭/预约检修.md 带现状、下一步）的文件夹不算，那几份照旧当事项
+  if (work) {
+    const itemLike = [...discovery.objects, ...discovery.uncertain].map((o) => o.rel).filter(Boolean);
+    for (const cls of handbookRecords(root, dirs, taken, classes)) {
+      if (itemLike.some((rel) => rel.startsWith(`${cls.folder}/`))) continue;
+      classes.push(cls); taken.push(cls.folder);
+    }
+  }
+  const unclaimed = unclaimedFolders(root, dirs, { positions, classes, discovery });
+  return { 说明: "升级检查的草案。可以改：位置的 path；每类的 folder、patterns（文件怎么认）、nameFrom（名称取自）、statusField、statusMap（状态对照）、names（叫法）、confirm；fills 里给每份文件填上状态。state 不用改。", root, kind, profile: mapping.profile?.path || null, problems: mapping.problems, warnings: mapping.warnings, positions, classes, uncertain: discovery.uncertain, archived: discovery.archived || [], unclaimed, itemTable: table?.rel || null, exclude: [] };
 }
 
 /** 事项的名字：README 入口取文件夹名，单文件取文件名 */
@@ -937,6 +1025,7 @@ const NEW_PROFILE = (d) => `这份知识库的登记：各样东西在哪、每�
 const statusSay = (c) => {
   const field = c.statusField || DEFAULT_STATUS_FIELD;
   const where = `开头的“${field}”`;
+  if (statusOff(c)) return `${c.type}不用状态，只记录和展示`;
   if (!classPhases(c)) return categoryOf(c.type, c.names?.category) === "人" ? `${c.type}不分阶段，不用补状态` : `状态看${where}，照原样显示`;
   // 老板有自己的叫法的，只列他的（默认叫法照样认，不写出来占地方）
   const own = { ...(c.statusMap || {}) };
@@ -1108,7 +1197,7 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
   const asks = [];
   if (unsure.length) {
     const labels = [...new Set(unsure.map((u) => u.label).filter(Boolean))];
-    asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（${u.rel}，原文“${u.seen}”）`).join("；")}。${labels.length ? `${labels.join("、")}各` : ""}算未开始、进行中还是已结束？这几份等你定了再写。${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
+    asks.push(`这几份我拿不准算哪个阶段：${unsure.map((u) => `${u.name}（${u.rel}，原文“${u.seen}”）`).join("；")}。${labels.length ? `${labels.join("、")}各` : ""}算未开始、进行中还是已结束？这几份等你定了再写。${[...new Set(unsure.map((u) => u.type))].map((t) => `${t}只想记录和展示、不管阶段的，说“${t}不用状态”，这一类就不再问。`).join("")}${unsure.some((u) => u.type === "客户") ? "（客户只是很久没跟进的，默认算进行中；你说结束了才算已结束。）" : ""}`);
   }
   if (plan.legacy.length) asks.push(`把 ${plan.legacy.join("、")} 的登记并进 AGENTS.md？确认后把单独的原文件移到本次升级备份。${plan.registrationLinks?.length ? "同时更新 " + plan.registrationLinks.join("、") + " 里的登记链接。" : ""}`);
   asks.push(...decide);
@@ -1146,10 +1235,17 @@ export function report(plan, { full = false, accept = new Set(), map = true } = 
     for (const c of counted) out.push(`- ${c.type} ${c.count} ${unit[c.type] || "个"}：${(c.names_list || c.examples || []).join("、")}${c.count > (c.names_list || c.examples || []).length ? " 等" : ""}${c.roster?.length ? `；${c.roster[0].from} 的名录里另有 ${c.roster.length} 位（${c.roster.map((r) => r.where ? `${r.name}·${r.where}` : r.name).join("、")}），写在别的页面里，没有单独的档案，先不算进去` : ""}`);
     const asData = seen.flatMap((c) => [...(c.summaries || []), ...(c.asData || [])]).map((r) => r.split("/").pop().replace(/\.md$/i, ""));
     if (asData.length) out.push(`- 这几份我当成资料，没算成一个个对象：${[...new Set(asData)].join("、")}`);
+    const off = plan.classes.filter((c) => statusOff(c) && c.count).map((c) => c.type);
+    if (off.length) out.push(`- ${off.join("、")} 我当成只记录的：不用状态，不往文件开头补东西，工作台上只展示（不想放上工作台的说一声，我不登记）`);
+    const domains = plan.classes.find((c) => c.type === "项目")?.domains;
+    if (domains?.length) out.push(`- ${plan.classes.find((c) => c.type === "项目").folder} 下面的 ${domains.join("、")} 我当成领域（给项目分组用），不是另外的类型；工作台上项目按它分类别`);
     if (plan.itemTable) out.push(`- 状态先按你的事项总表 ${plan.itemTable} 读，表里没有的单列在“要你定的”里`);
     if (plan.archived?.length) out.push(`- 这几个文件夹像归档、旧版或备份，里面的没算成事项：${plan.archived.join("、")}`);
     if (plan.exclude?.length) out.push(`- 你说不算事项的：${plan.exclude.join("、")}（${plan.excludeNew?.length ? "写登记时记进不读名单，" : "已在不读名单里，"}以后检查不再问）`);
     out.push("有认错的告诉我。", "");
+  }
+  if (plan.unclaimed?.length) {
+    out.push("没认进任何一类的最外层文件夹：", ...plan.unclaimed.map((u) => `- ${u.folder}：${u.why}`), "这些在工作台“我关注的”里看不到，在“资料”里照样能翻。", "");
   }
   // 状态看出来的
   if (read.length || unsure.length) {
@@ -1345,6 +1441,7 @@ const USAGE = `用法：node upgrade.mjs "<知识库>" [--json] [--json-out "<�
   --backup-root "<备份文件夹>" 指定这次备份位置；不带时仍用用户文件夹/.boss-kb/备份。
   --set "拾页书店=进行中,南巷咖啡=已结束" 老板对拿不准的状态说了算哪个，按名称带进去（补状态时写进那份文件开头）。
   --exclude "资料/试写,旧事项.md" 老板说不算事项的路径：这次不列，写登记时记进“不读”名单，以后检查不再问。
+  --no-status "项目,知识与研究" 老板说只记录和展示、不管状态的类：登记里这一类的状态字段写“不用”，不再问阶段、不补状态。
   --writable "项目,客户" 老板说了“项目可以直接写”以后才带：给这几类的“叫法”表加“| 可写 | 是 |”。先不带 --write 预览，确认后再带 --write。`;
 
 /** 可选的目录调整（产出/ 改成 output/ 这类）：不改也能用。多了只给一句合计，别一行行刷屏（外测 P2：复检多出 14 行） */
@@ -1356,7 +1453,7 @@ export function layoutMoveNote(moves) {
 }
 
 function parseArgs(argv) {
-  const o = { kb: null, json: false, plan: null, write: false, accept: new Set(), map: true, help: false, sets: {}, exclude: [], writable: [] };
+  const o = { kb: null, json: false, plan: null, write: false, accept: new Set(), map: true, help: false, sets: {}, exclude: [], writable: [], noStatus: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--json") o.json = true;
@@ -1369,6 +1466,7 @@ function parseArgs(argv) {
     else if (a === "--no-map") o.defer = true;
     else if (a === "--registration-only") o.map = false;
     else if (a === "--exclude") for (const x of String(argv[++i] || "").split(/[,，;；]/)) { if (x.trim()) o.exclude.push(x.trim()); }
+    else if (a === "--no-status") for (const x of String(argv[++i] || "").split(/[,，;；、]/)) { if (x.trim()) o.noStatus.push(x.trim()); }
     else if (a === "--writable") for (const x of String(argv[++i] || "").split(/[,，;；、]/)) { if (x.trim()) o.writable.push(x.trim()); }
     else if (a === "--set") for (const x of String(argv[++i] || "").split(/[,，;；]/)) { const at = x.search(/[=＝]/); if (at > 0) o.sets[x.slice(0, at).trim()] = x.slice(at + 1).trim(); }
     else if (a === "-h" || a === "--help") o.help = true;
@@ -1399,6 +1497,13 @@ export function main(argv) {
     const missing = o.writable.filter((t) => !known.includes(t));
     if (missing.length) throw new Error(`--writable 里的“${missing.join("、")}”不是登记过的类（登记的有：${known.join("、") || "还没有"}）`);
     draft.classes = draft.classes.map((c) => o.writable.includes(c.type) ? { ...c, names: { ...(c.names || {}), writable: true } } : c);
+  }
+  if (o.noStatus.length) {
+    // 老板说了“项目不用状态”：点名的几类状态字段写“不用”，只记录和展示
+    const known = (draft.classes || []).map((c) => c.type);
+    const missing = o.noStatus.filter((t) => !known.includes(t));
+    if (missing.length) throw new Error(`--no-status 里的“${missing.join("、")}”不是认出来或登记过的类（有：${known.join("、") || "还没有"}）`);
+    draft.classes = draft.classes.map((c) => o.noStatus.includes(c.type) ? { ...c, statusField: STATUS_OFF, statusMap: {}, unmapped: [] } : c);
   }
   for (const [name, value] of Object.entries(o.sets)) if (!value || /[\r\n|:]/.test(value)) throw new Error(`--set 里“${name}”的状态写法不对：${value}`);
   const plan = finalize(draft);

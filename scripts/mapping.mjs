@@ -40,7 +40,13 @@ export function customTypeProblem(type) {
   return null;
 }
 /** 这一类要不要把状态归到阶段：类型库里有生命周期的，和自定义的一类 */
-export const classPhases = (cls) => Boolean(cls?.type) && (isCustomType(cls.type) || hasPhases(cls.type));
+/**
+ * 只记录和展示、不管状态的类（2026-12-09）：登记里“状态字段”那一格写“不用”（“无”“没有”也认）。
+ * 这样的类不归阶段、不催写状态、升级检查不往文件开头补状态；工作台上不出状态列和阶段页签。哪一类都可以这样登记，项目也行。
+ */
+export const STATUS_OFF = "不用";
+export const statusOff = (cls) => /^(不用|无|没有)$/.test(String(cls?.statusField || "").trim());
+export const classPhases = (cls) => Boolean(cls?.type) && !statusOff(cls) && (isCustomType(cls.type) || hasPhases(cls.type));
 /** 这一类的默认叫法 */
 export const defaultLabels = (type) => Object.keys(TYPE_LIBRARY[type] || {});
 export const TYPE_NAMES = Object.keys(TYPE_LIBRARY);
@@ -349,6 +355,7 @@ export function objectName(rel, fm, cls) {
 
 /** 状态：用户自己的值按“状态对照”（没写就按默认叫法）归到三个阶段之一；归不了的是“未归类”，没有这个字段的是“没标”。raw 是他自己的叫法，照原样显示 */
 export function objectStatus(fm, cls) {
+  if (statusOff(cls)) return { raw: null, status: NO_STATUS };
   let raw = fm && !/[\\/]/.test(cls.statusField || "") ? fm[cls.statusField || DEFAULT_STATUS_FIELD] : undefined;
   // Obsidian 里属性常被写成列表：只有一个值的照认，几个值的不猜
   if (Array.isArray(raw)) raw = raw.length === 1 && typeof raw[0] === "string" ? raw[0] : undefined;

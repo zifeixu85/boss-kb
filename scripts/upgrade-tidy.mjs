@@ -2,7 +2,7 @@
 // 说清库现在什么样、按他实际在管的几类怎么聚合、哪些文件要拆。这里只读、只算；真正整理由 tidy.mjs 在老板确认后做。
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, dirname, posix } from "node:path";
-import { listObjects, classPhases, categoryOf, isSummaryName, NO_STATUS, LOG_KEY } from "./mapping.mjs";
+import { listObjects, classPhases, statusOff, categoryOf, isSummaryName, NO_STATUS, LOG_KEY } from "./mapping.mjs";
 import { ARCHIVE_DIR, SPLIT_DONE } from "./upgrade-items.mjs";
 
 /** 触发整理建议的阈值（按 2026-12-08 实测调；改了同步 references/升级检查.md“库乱时加整理建议”） */
@@ -214,7 +214,7 @@ export function analyzeTidy(plan) {
     const asDocs = mixed.flatMap((m) => m.counted).filter((r) => objs.some((o) => o.rel === r));
     const split = multi.filter((m) => m.countedAs === c.type).map((m) => m.rel);
     const keep = singles.filter((o) => !asDocs.includes(o.rel) && !split.includes(o.rel));
-    return { type: c.type, folder: c.folder, count: c.count, unit: UNIT[c.type] || (category === "人" ? "位" : "个"), people: category === "人", event: (category || "事") === "事", phases: classPhases(c), singles: keep.map((o) => o.rel), asDocs, split, missing: ns?.missing ?? 0, others: c.others || [], roster: c.roster || [] };
+    return { type: c.type, folder: c.folder, count: c.count, unit: UNIT[c.type] || (category === "人" ? "位" : "个"), people: category === "人", event: (category || "事") === "事" && !statusOff(c), recordOnly: statusOff(c), phases: classPhases(c), singles: keep.map((o) => o.rel), asDocs, split, missing: ns?.missing ?? 0, others: c.others || [], roster: c.roster || [] };
   });
   const roster = aggregate.flatMap((a) => a.roster.map((r) => ({ ...r, type: a.type, folder: a.folder })));
   // 命中哪几条
@@ -250,6 +250,7 @@ export function tidyAdvice(a) {
     const parts = [`${g.type}（认出 ${g.count} ${g.unit}${real !== g.count ? `，其实是 ${real} ${g.unit}` : ""}）：都归到 ${g.folder === "." ? "现在各自的位置" : g.folder}`];
     if (g.asDocs.length) parts.push(`${g.asDocs.map((r) => noExt(base(r))).join("、")} 名字像纪要、研究稿、草稿，算成${g.type}不对，归进旁边的 资料/`);
     if (g.split.length) parts.push(`${g.split.map((r) => noExt(base(r))).join("、")} 一份里写了好几个，拆开（见③）`);
+    if (g.recordOnly) parts.push("只记录和展示，不用状态，文件照原样放");
     if (g.event && g.singles.length) parts.push(`${g.singles.length} 个是单份文件，可以改成一${g.unit}一个文件夹（${short(g.singles[0])} → ${short(noExt(g.singles[0]))}/README.md），以后资料、产出都放进去`);
     if (g.people) parts.push(g.type === "客户" ? "一家一份" : "一人一份");
     if (g.missing) parts.push(`${g.missing} ${g.unit}还没写状态，整理时一起问你`);

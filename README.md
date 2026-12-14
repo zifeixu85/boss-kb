@@ -96,7 +96,7 @@ git clone -b feat/single-source https://github.com/zifeixu85/boss-kb.git "$HOME/
 
 ## 许可与署名
 
-[Apache License 2.0](LICENSE)。转发、修改或二次分发时请保留 [NOTICE.md](NOTICE.md)，注明出处：A梦 · <https://ameng.blog>。
+[Apache License 2.0](LICENSE)，欢迎商用和二次开发：可以拿去改、做成服务或产品收费，不用另外申请。只需随附 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)，注明原作者 A梦 (ameng)，改过的文件标明改过；不要以本项目名称或 A梦 的名义当作官方版本销售。想用名称做联名、拿官方合作或技术支持，联系 A梦（<https://ameng.blog>）。
 
 已有的库也可以原地用。文件夹不带编号、一件事一个文件夹、没有开头字段，都不用为了接入搬家。做法和登记示例见 [事项文件夹写法](references/梳理范例.md#五事项文件夹写法走-a)。新建库会带根目录 README，已有的保留；旧库缺这一页，升级检查只提议补。
 

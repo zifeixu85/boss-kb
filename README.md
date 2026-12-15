@@ -50,21 +50,26 @@
 
 要求：Node.js 18 以上。
 
-**学员（推荐）**：拿到课程发的 `boss-kb.zip`，直接拖进 Codex 的对话框，说：
+**从 GitHub 装（推荐）**：把下面这段话发给 Codex 或 Claude Code：
+
+> 帮我从 GitHub 装这个 Skill（用 main 主分支），所有项目都能用：https://github.com/zifeixu85/boss-kb
+> （电脑上没有 git 的话，就下载主分支的压缩包来装）
+
+AI 会把 `main` 主分支下载到临时文件夹，用里面的 `scripts/install.mjs --skill-only` 先预演、再安装（Codex 和 Claude Code 的技能文件夹都会装上），装完删掉临时文件。不用自己敲命令，也不用会 git。以后要更新，把同一段话再发一次。
+
+**用课程压缩包装**：手上有课程发的 `boss-kb.zip`，直接拖进 Codex 的对话框，说：
 
 > 这个压缩包是课程工具「老板知识库」，帮我装好，所有项目都能用。
-
-AI 会把压缩包解到临时文件夹，用里面的 `scripts/install.mjs --skill-only` 先预演、再安装（Codex 和 Claude Code 的技能文件夹都会装上），装完删掉临时文件。不用自己敲命令，也不用会 git。
 
 装好以后**新开一个对话**就能用：输入 `$boss-kb`（Claude Code 里是 `/boss-kb`），说“帮我建知识库”。新对话里看不到 boss-kb，再完全退出 Codex 重开。
 
 默认就在知识库项目里用，安装和建库收尾不要求再做别的设置。安装细节和卸载见 [references/安装与全局规则.md](references/安装与全局规则.md)；卸载也可以直接对 AI 说“卸载老板知识库”，它用 `install.mjs --uninstall` 先预演给你看。你的知识库一个文件都不会动。
 
-**开发者**：要跟着仓库改代码的，再用 git（命令里写 `"$HOME/..."`，Mac 终端和 Windows PowerShell 都认）。当前开发分支是 `feat/single-source`，稳定版在 `main`：
+**自己用 git 装**：装 `main` 主分支，这是给大家用的稳定版；其他分支是开发中的，不要装（命令里写 `"$HOME/..."`，Mac 终端和 Windows PowerShell 都认）：
 
 ```bash
-git clone -b feat/single-source https://github.com/zifeixu85/boss-kb.git "$HOME/.agents/skills/boss-kb"   # Codex
-git clone -b feat/single-source https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb"   # Claude Code
+git clone -b main https://github.com/zifeixu85/boss-kb.git "$HOME/.agents/skills/boss-kb"   # Codex
+git clone -b main https://github.com/zifeixu85/boss-kb.git "$HOME/.claude/skills/boss-kb"   # Claude Code
 ```
 
 用 `git clone` 装的，卸载就两步：删掉全局规则文件（Codex 是 `~/.codex/AGENTS.md`，Claude Code 是 `~/.claude/CLAUDE.md`）里 `<!-- boss-kb 老板知识库 开始 -->` 到 `<!-- boss-kb 老板知识库 结束 -->` 这一段（开启过跨项目读写才有），再删掉 `boss-kb` 和生成的 `my-kb` 这两个文件夹（`~/.agents/skills/` 下，装了 Claude Code 的还有 `~/.claude/skills/` 下）。
